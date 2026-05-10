@@ -1,0 +1,85 @@
+<?php
+
+declare(strict_types=1);
+
+use Isolated\Symfony\Component\Finder\Finder;
+
+/**
+ * PHP-Scoper config.
+ *
+ * The plugin's own classes live under `Vorgio\WooCommerce\…` and are NOT
+ * scoped — they're the public surface, addressed by WC core via the
+ * `woocommerce_payment_gateways` filter.
+ *
+ * Bundled vendor namespaces (the SDK's `Vorgio\…` plus Guzzle / PSR-7 /
+ * PSR-18) get prefixed under `Vorgio\WooCommerce\Vendor\…`. WordPress
+ * sites with a competing plugin that bundles a different vorgio-php
+ * version will end up with two non-conflicting class trees.
+ */
+return [
+    'prefix' => 'Vorgio\\WooCommerce\\Vendor',
+
+    'finders' => [
+        // Plugin source — namespace declarations stay (excluded below) but
+        // `use Vorgio\…` imports get rewritten to point at the scoped SDK.
+        Finder::create()
+            ->files()
+            ->ignoreVCS(true)
+            ->name('*.php')
+            ->in('src'),
+
+        Finder::create()
+            ->files()
+            ->ignoreVCS(true)
+            ->name('*.php')
+            ->in('vendor/vorgio/vorgio-php/src'),
+
+        Finder::create()
+            ->files()
+            ->ignoreVCS(true)
+            ->name('*.php')
+            ->in('vendor/guzzlehttp'),
+
+        Finder::create()
+            ->files()
+            ->ignoreVCS(true)
+            ->name('*.php')
+            ->in('vendor/psr'),
+
+        Finder::create()
+            ->files()
+            ->ignoreVCS(true)
+            ->name('*.php')
+            ->name('LICENSE*')
+            ->name('composer.json')
+            ->in('vendor/composer'),
+    ],
+
+    // Plugin code stays in the original namespace; only `vendor/` is scoped.
+    'exclude-namespaces' => [
+        'Vorgio\\WooCommerce',
+    ],
+
+    // Don't scope class symbols loaded by WordPress core / WC at runtime.
+    'exclude-classes' => [
+        'WC_Payment_Gateway',
+        'WC_Order',
+        'WC_Order_Item_Product',
+        'WC_Order_Item_Shipping',
+        'WC_Order_Item_Fee',
+        '/^WP_/',
+    ],
+
+    'exclude-functions' => [
+        '/^(wp|wc|do_action|apply_filters|add_action|add_filter|esc_|__|_e|_x|register_|sanitize_|get_option|update_option|delete_option|plugin_dir_|home_url|admin_url|wp_die|current_user_can|wp_send_json|wp_nonce_|wp_verify_)/',
+    ],
+
+    'exclude-constants' => [
+        'ABSPATH',
+        'WPINC',
+        'VORGIO_WC_VERSION',
+        'VORGIO_WC_PLUGIN_FILE',
+        'VORGIO_WC_PLUGIN_DIR',
+        'VORGIO_WC_PLUGIN_URL',
+    ],
+];

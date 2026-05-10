@@ -1,0 +1,66 @@
+{
+    "name": "vorgio/vorgio-for-woocommerce",
+    "description": "Issue Vorgio invoices on WooCommerce checkout. Pay-by-invoice gateway backed by the Vorgio API.",
+    "type": "wordpress-plugin",
+    "license": "GPL-2.0-or-later",
+    "keywords": ["wordpress", "woocommerce", "vorgio", "invoicing", "payment-gateway"],
+    "homepage": "https://app.vorgio.example",
+    "support": {
+        "docs": "https://app.vorgio.example/docs/integrations/payment-provider/10-woocommerce",
+        "issues": "https://github.com/vorgio/vorgio-for-woocommerce/issues",
+        "source": "https://github.com/vorgio/vorgio-for-woocommerce"
+    },
+    "authors": [
+        {
+            "name": "Vorgio",
+            "homepage": "https://app.vorgio.example"
+        }
+    ],
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../vorgio-php",
+            "options": {
+                "symlink": false
+            }
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-json": "*",
+        "vorgio/vorgio-php": "@dev"
+    },
+    "require-dev": {
+        "humbug/php-scoper": "^0.18",
+        "pestphp/pest": "^3.0",
+        "phpunit/phpunit": "^11.0",
+        "friendsofphp/php-cs-fixer": "^3.50",
+        "phpstan/phpstan": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Vorgio\\WooCommerce\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Vorgio\\WooCommerce\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "vendor/bin/pest",
+        "lint": "vendor/bin/php-cs-fixer fix --dry-run --diff",
+        "format": "vendor/bin/php-cs-fixer fix",
+        "stan": "vendor/bin/phpstan analyse",
+        "scope": "build/scope.sh",
+        "build": "build/build.sh"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

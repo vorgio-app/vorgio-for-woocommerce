@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Vorgio\WooCommerce\Checkout;
+
+use WC_Order;
+
+/**
+ * Builds the body for `POST /v1/checkouts` from a WC_Order plus the
+ * gateway settings. Pure — no side effects, no SDK calls — so the
+ * handler can hand it straight to `$vorgio->checkouts()->create(...)`.
+ *
+ * The shape mirrors {@see App\Http\Requests\Api\V1\StoreCheckoutRequest}.
+ */
+final class PayloadBuilder
+{
+    /**
+     * @param  array<string, mixed>  $settings  Gateway settings array.
+     * @return array<string, mixed>
+     */
+    public static function build(WC_Order $order, array $settings): array
+    {
+        $billingEmail = (string) $order->get_billing_email();
+        $billingFirstName = (string) $order->get_billing_first_name();
+        $billingLastName = (string) $order->get_billing_last_name();
+        $billingCompany = (string) $order->get_billing_company();
+
+        $name = $billingCompany !== ''
+            ? $billingCompany
+            : trim($billingFirstName.' '.$billingLastName);
+        $nameAddition = $billingCompany !== '' && trim($billingFirstName.' '.$billingLastName) !== ''
+            ? trim($billingFirstName.' '.$billingLastName)
+            : null;
+
+        $address = trim((string) $order->get_billing_address_1());
+        $addressAddition = trim((string) $order->get_billing_address_2()) ?: null;
+
+        $language = self::resolveLanguage($order, $settings);
+        $rate = self::resolveRate($order);
+
+        $client = [
+            'external_id' => self::resolveExternalId($order),
+            'name' => $name !== '' ? $name : __('Customer', 'vorgio-for-woocommerce'),
+            'name_addition' => $nameAddition,
+            'address' => $address !== '' ? $address : '-',
+            'address_addition' => $addressAddition,
+            'zip' => (string) $order->get_billing_postcode(),
+            'city' => (string) $order->get_billing_city(),
+            'country' => strtoupper((string) $order->get_billing_country()) ?: 'DE',
+            'email' => $billingEmail !== '' ? $billingEmail : null,
+            'language' => $language,
+            'rate' => $rate,
+            'vat' => (float) ($settings['tax_rate'] ?? 19),
+            'default_position_mode' => 'fixed',
+        ];
+
+        $client = array_filter($client, static fn ($value) => $value !== null);
+
+        $invoice = [
+            'tax_rate' => (float) ($settings['tax_rate'] ?? 19),
+            'due_offset_days' => (int) ($settings['due_offset_days'] ?? 14),
+            'subject' => sprintf(__('Order %s', 'vorgio-for-woocommerce'), (string) $order->get_order_number()),
+            'positions' => LineItemMapper::map($order),
+        ];
+
+        $send = [
+            'subject' => self::renderTemplate(
+                (string) ($settings['email_subject_template'] ?? __('Your invoice for order {order_number}', 'vorgio-for-woocommerce')),
+                $order,
+            ),
+            'body' => self::renderTemplate(
+                (string) ($settings['email_body_template'] ?? ''),
+                $order,
+            ),
+        ];
+
+        $metadata = [
+            'wc_order_id' => (int) $order->get_id(),
+            'wc_order_number' => (string) $order->get_order_number(),
+            'wc_currency' => (string) $order->get_currency(),
+            'source' => 'vorgio-for-woocommerce',
+            'source_version' => defined('VORGIO_WC_VERSION') ? VORGIO_WC_VERSION : 'dev',
+        ];
+
+        return [
+            'client' => $client,
+            'invoice' => $invoice,
+            'send' => $send,
+            'metadata' => $metadata,
+        ];
+    }
+
+    private static function resolveExternalId(WC_Order $order): string
+    {
+        $customerId = (int) $order->get_customer_id();
+        if ($customerId > 0) {
+            return 'wc_customer_'.$customerId;
+        }
+
+        // Guest checkout: scope by order so future orders from the same email
+        // address still find-or-create cleanly on email match server-side.
+        return 'wc_order_'.(int) $order->get_id();
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     */
+    private static function resolveLanguage(WC_Order $order, array $settings): string
+    {
+        $default = (string) ($settings['default_language'] ?? 'de');
+
+        $locale = '';
+        if (method_exists($order, 'get_meta')) {
+            $locale = (string) $order->get_meta('wp_user_locale', true);
+        }
+
+        if ($locale === '') {
+            $locale = (string) ($order->get_meta('_locale', true) ?? '');
+        }
+
+        if (str_starts_with($locale, 'de')) {
+            return 'de';
+        }
+        if (str_starts_with($locale, 'en')) {
+            return 'en';
+        }
+
+        return in_array($default, ['de', 'en'], true) ? $default : 'de';
+    }
+
+    /**
+     * Vorgio's `client.rate` is the default hourly rate in cents. WC orders
+     * don't carry an hourly rate so we default to 0 — invoices created via
+     * checkouts always use mode=fixed positions, where `rate` is irrelevant.
+     */
+    private static function resolveRate(WC_Order $order): int
+    {
+        unset($order);
+
+        return 0;
+    }
+
+    private static function renderTemplate(string $template, WC_Order $order): string
+    {
+        $customerName = trim($order->get_billing_first_name().' '.$order->get_billing_last_name());
+        if ($customerName === '') {
+            $customerName = (string) $order->get_billing_company();
+        }
+        if ($customerName === '') {
+            $customerName = __('Customer', 'vorgio-for-woocommerce');
+        }
+
+        $replacements = [
+            '{order_number}' => (string) $order->get_order_number(),
+            '{site_name}' => function_exists('get_bloginfo') ? (string) get_bloginfo('name') : '',
+            '{customer_name}' => $customerName,
+        ];
+
+        return strtr($template, $replacements);
+    }
+}

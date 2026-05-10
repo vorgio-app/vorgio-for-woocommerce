@@ -1,0 +1,185 @@
+<?php
+
+declare(strict_types=1);
+
+if (! defined('ABSPATH')) {
+    define('ABSPATH', __DIR__.'/');
+}
+
+if (! function_exists('apply_filters')) {
+    function apply_filters(string $hook, $value, ...$args)
+    {
+        $callbacks = $GLOBALS['vorgio_wc_test_filters'][$hook] ?? [];
+        foreach ($callbacks as $callback) {
+            $value = $callback($value, ...$args);
+        }
+
+        return $value;
+    }
+}
+
+if (! function_exists('add_filter')) {
+    function add_filter(string $hook, callable $callback, int $priority = 10, int $accepted_args = 1): bool
+    {
+        $GLOBALS['vorgio_wc_test_filters'][$hook][] = $callback;
+
+        return true;
+    }
+}
+
+if (! function_exists('do_action')) {
+    function do_action(string $hook, ...$args): void
+    {
+        $callbacks = $GLOBALS['vorgio_wc_test_actions'][$hook] ?? [];
+        foreach ($callbacks as $callback) {
+            $callback(...$args);
+        }
+    }
+}
+
+if (! function_exists('add_action')) {
+    function add_action(string $hook, callable $callback, int $priority = 10, int $accepted_args = 1): bool
+    {
+        $GLOBALS['vorgio_wc_test_actions'][$hook][] = $callback;
+
+        return true;
+    }
+}
+
+if (! function_exists('get_option')) {
+    function get_option(string $name, $default = false)
+    {
+        return $GLOBALS['vorgio_wc_test_options'][$name] ?? $default;
+    }
+}
+
+if (! function_exists('update_option')) {
+    function update_option(string $name, $value): bool
+    {
+        $GLOBALS['vorgio_wc_test_options'][$name] = $value;
+
+        return true;
+    }
+}
+
+if (! function_exists('delete_option')) {
+    function delete_option(string $name): bool
+    {
+        unset($GLOBALS['vorgio_wc_test_options'][$name]);
+
+        return true;
+    }
+}
+
+if (! function_exists('__')) {
+    function __(string $text, string $domain = 'default'): string
+    {
+        return $text;
+    }
+}
+
+if (! function_exists('_e')) {
+    function _e(string $text, string $domain = 'default'): void
+    {
+        echo $text;
+    }
+}
+
+if (! function_exists('esc_html')) {
+    function esc_html(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+if (! function_exists('esc_attr')) {
+    function esc_attr(string $text): string
+    {
+        return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+if (! function_exists('esc_url')) {
+    function esc_url(string $url): string
+    {
+        return filter_var($url, FILTER_SANITIZE_URL) ?: '';
+    }
+}
+
+if (! function_exists('esc_html__')) {
+    function esc_html__(string $text, string $domain = 'default'): string
+    {
+        return esc_html($text);
+    }
+}
+
+if (! function_exists('esc_attr__')) {
+    function esc_attr__(string $text, string $domain = 'default'): string
+    {
+        return esc_attr($text);
+    }
+}
+
+if (! function_exists('wp_json_encode')) {
+    function wp_json_encode($value, int $flags = 0): string
+    {
+        return json_encode($value, $flags) ?: '';
+    }
+}
+
+if (! function_exists('wc_get_logger')) {
+    function wc_get_logger(): ?object
+    {
+        return null;
+    }
+}
+
+if (! function_exists('wc_get_order')) {
+    function wc_get_order($id)
+    {
+        return \Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub::find((int) $id);
+    }
+}
+
+if (! function_exists('wc_get_orders')) {
+    function wc_get_orders(array $args = []): array
+    {
+        $metaKey = $args['meta_key'] ?? null;
+        $metaValue = $args['meta_value'] ?? null;
+        if ($metaKey === null || $metaValue === null) {
+            return [];
+        }
+
+        return \Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub::findByMeta((string) $metaKey, (string) $metaValue);
+    }
+}
+
+if (! function_exists('register_rest_route')) {
+    function register_rest_route(string $namespace, string $route, array $args = []): bool
+    {
+        $GLOBALS['vorgio_wc_test_rest_routes'][$namespace.$route] = $args;
+
+        return true;
+    }
+}
+
+if (! function_exists('get_bloginfo')) {
+    function get_bloginfo(string $key): string
+    {
+        return $GLOBALS['vorgio_wc_test_blog'][$key] ?? '';
+    }
+}
+
+if (! function_exists('plugin_dir_path')) {
+    function plugin_dir_path(string $file): string
+    {
+        return dirname($file).'/';
+    }
+}
+
+if (! function_exists('plugin_dir_url')) {
+    function plugin_dir_url(string $file): string
+    {
+        return 'https://example.test/';
+    }
+}

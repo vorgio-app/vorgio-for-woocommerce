@@ -1,0 +1,11 @@
+parameters:
+    level: 6
+    paths:
+        - src
+    treatPhpDocTypesAsCertain: false
+    ignoreErrors:
+        - identifier: missingType.iterableValue
+        - '#^Function (apply_filters|do_action|add_action|add_filter|esc_html.*|esc_attr.*|esc_url.*|wp_remote_.*|wp_safe_redirect|sanitize_text_field|sanitize_email|wp_kses_post|register_rest_route|rest_ensure_response|wc_get_order|wc_get_product|wc_price|wc_get_logger|get_woocommerce_currency|admin_url|current_user_can|wp_send_json_error|wp_send_json_success|__|_e|_x|esc_html__|esc_attr__|wp_nonce_field|wp_verify_nonce|home_url|plugins_url|plugin_basename|plugin_dir_path|plugin_dir_url|register_activation_hook|register_deactivation_hook|register_uninstall_hook|update_option|get_option|delete_option|add_meta_box|get_post_meta|update_post_meta|delete_post_meta|wp_die) not found#'
+        - '#^Call to method [a-zA-Z_]+\(\) on an unknown class WC_(Payment_Gateway|Order|Order_Item_Product|Product|Logger).+#'
+        - '#unknown class WC_#'
+        - '#unknown class WP_#'

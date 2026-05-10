@@ -1,0 +1,52 @@
+=== Vorgio for WooCommerce ===
+Contributors: vorgio
+Tags: woocommerce, invoice, payment, gateway, billing
+Requires at least: 6.4
+Tested up to: 6.7
+Stable tag: 0.1.0
+Requires PHP: 8.2
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Pay-by-invoice gateway backed by Vorgio. Issues a numbered invoice on checkout and emails it to the customer.
+
+== Description ==
+
+Vorgio for WooCommerce adds a "Pay by invoice (Vorgio)" payment method to WooCommerce. When a customer chooses it at checkout, the plugin:
+
+* Calls the Vorgio API server-to-server to find-or-create the customer (keyed on the WC customer ID),
+* Issues a numbered invoice from the WC line items,
+* Sends the invoice to the customer by email in the configured language,
+* Moves the WC order to **on-hold** until Vorgio confirms send and (optionally) payment via webhooks.
+
+You configure the **fulfilment trigger** — either `invoice.sent` (the merchant trusts pay-by-invoice and ships when the invoice is out) or `invoice.paid` (ships only after the invoice is marked paid in Vorgio).
+
+The plugin never embeds your Vorgio API token in the browser. All API calls run server-side; the token only ever lives in `wp-config.php`-equivalent storage (the WC settings table).
+
+== Installation ==
+
+1. Upload the plugin ZIP through **Plugins → Add New → Upload**, or extract it to `wp-content/plugins/vorgio-for-woocommerce`.
+2. Activate **Vorgio for WooCommerce**.
+3. In **WooCommerce → Settings → Payments**, enable **Pay by invoice (Vorgio)** and click **Manage**.
+4. Paste your Vorgio API token (`act_…`) and webhook secret. Pick a fulfilment trigger and default language.
+5. In Vorgio, register a webhook endpoint pointing at `https://your-shop.example/wp-json/vorgio/v1/webhook` and subscribe to `invoice.sent` and `invoice.paid`.
+
+== Frequently Asked Questions ==
+
+= Where do I get an API token? =
+
+In your Vorgio team settings, create an API token using the **Payment-provider integration** preset — that grants `checkouts:write` with a sensible rate limit.
+
+= Does the plugin store sensitive customer data? =
+
+Customer name, address, and email are forwarded to Vorgio so the invoice can be issued. Nothing is stored locally beyond the Vorgio invoice ID and number, which are saved as WooCommerce order meta.
+
+= What happens if Vorgio is unreachable at checkout? =
+
+The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. No invoice number is consumed.
+
+== Changelog ==
+
+= 0.1.0 =
+
+* Initial release.

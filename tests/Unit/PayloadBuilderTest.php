@@ -1,0 +1,101 @@
+<?php
+
+declare(strict_types=1);
+
+use Vorgio\WooCommerce\Checkout\PayloadBuilder;
+use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
+use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
+
+it('builds external_id from the WC customer when logged in', function () {
+    $order = new WC_OrderStub(
+        id: 200,
+        email: 'jane@example.test',
+        firstName: 'Jane',
+        lastName: 'Doe',
+        address1: 'Main 1',
+        postcode: '10115',
+        city: 'Berlin',
+        customerId: 42,
+    );
+
+    $payload = PayloadBuilder::build($order, ['tax_rate' => '19', 'due_offset_days' => '14']);
+
+    expect($payload['client']['external_id'])->toBe('wc_customer_42');
+});
+
+it('falls back to wc_order_<id> for guest checkouts', function () {
+    $order = new WC_OrderStub(
+        id: 201,
+        email: 'guest@example.test',
+        firstName: 'Guest',
+        lastName: 'Buyer',
+        address1: 'Street 7',
+        postcode: '20095',
+        city: 'Hamburg',
+        customerId: 0,
+    );
+
+    $payload = PayloadBuilder::build($order, []);
+
+    expect($payload['client']['external_id'])->toBe('wc_order_201');
+});
+
+it('uses billing company as primary name and personal name as addition', function () {
+    $order = new WC_OrderStub(
+        id: 202,
+        firstName: 'Alex',
+        lastName: 'Schmidt',
+        company: 'ACME GmbH',
+        address1: 'Office 1',
+        postcode: '50667',
+        city: 'Köln',
+    );
+
+    $payload = PayloadBuilder::build($order, []);
+
+    expect($payload['client']['name'])->toBe('ACME GmbH')
+        ->and($payload['client']['name_addition'])->toBe('Alex Schmidt');
+});
+
+it('forwards required invoice fields plus checkout metadata', function () {
+    $order = new WC_OrderStub(
+        id: 203,
+        email: 'a@b.com',
+        firstName: 'A',
+        lastName: 'B',
+        address1: 'X 1',
+        postcode: '10115',
+        city: 'Berlin',
+        currency: 'EUR',
+        lineItems: [new WC_OrderItemStub(name: 'X', quantity: 1, subtotal: 10.0, total: 10.0)],
+    );
+
+    $payload = PayloadBuilder::build($order, [
+        'tax_rate' => '7',
+        'due_offset_days' => '30',
+        'email_subject_template' => 'Invoice {order_number}',
+        'email_body_template' => 'Hello {customer_name}',
+    ]);
+
+    expect($payload['invoice']['tax_rate'])->toBe(7.0)
+        ->and($payload['invoice']['due_offset_days'])->toBe(30)
+        ->and($payload['invoice']['positions'])->toHaveCount(1)
+        ->and($payload['send']['subject'])->toBe('Invoice 203')
+        ->and($payload['send']['body'])->toBe('Hello A B')
+        ->and($payload['metadata'])->toMatchArray([
+            'wc_order_id' => 203,
+            'wc_order_number' => '203',
+            'wc_currency' => 'EUR',
+            'source' => 'vorgio-for-woocommerce',
+        ]);
+});
+
+it('honours the configured default language when no order locale is present', function () {
+    $order = new WC_OrderStub(id: 204, address1: 'X', postcode: '1', city: 'X');
+
+    $payloadDe = PayloadBuilder::build($order, ['default_language' => 'de']);
+    $payloadEn = PayloadBuilder::build($order, ['default_language' => 'en']);
+
+    expect($payloadDe['client']['language'])->toBe('de')
+        ->and($payloadEn['client']['language'])->toBe('en');
+});

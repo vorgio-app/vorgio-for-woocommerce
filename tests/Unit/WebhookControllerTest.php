@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+use Vorgio\Webhooks;
+use Vorgio\WooCommerce\Checkout\CheckoutHandler;
+use Vorgio\WooCommerce\Gateway;
+use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
+use Vorgio\WooCommerce\Webhook\WebhookController;
+
+const SECRET = 'whsec_test_secret_value';
+
+function vorgio_test_webhook_request(array $payload, ?int $clockSkew = null): WP_REST_Request
+{
+    $body = json_encode($payload, JSON_THROW_ON_ERROR);
+    $signature = Webhooks::sign($body, SECRET, $clockSkew !== null ? time() + $clockSkew : null);
+
+    $req = new WP_REST_Request();
+    $req->set_body($body);
+    $req->set_header('Vorgio-Signature', $signature);
+
+    return $req;
+}
+
+function vorgio_test_event_payload(string $type, int $orderId, string $invoiceId, string $invoiceNumber): array
+{
+    return [
+        'id' => 'evt_test_'.$type,
+        'type' => $type,
+        'created_at' => '2026-05-10T10:00:00Z',
+        'data' => [
+            'invoice' => [
+                'id' => $invoiceId,
+                'number' => $invoiceNumber,
+                'url' => 'https://app.vorgio.example/invoices/'.$invoiceId,
+            ],
+            'client' => ['id' => 'cli_test'],
+        ],
+        'metadata' => [
+            'wc_order_id' => $orderId,
+            'wc_order_number' => (string) $orderId,
+            'source' => 'vorgio-for-woocommerce',
+        ],
+    ];
+}
+
+function vorgio_test_make_order(int $id): WC_OrderStub
+{
+    $order = new WC_OrderStub(id: $id);
+    $order->set_payment_method(Gateway::ID);
+    $order->update_status('on-hold');
+    $order->update_meta_data(CheckoutHandler::META_INVOICE_ID, 'inv_'.$id);
+
+    return $order;
+}
+
+it('rejects requests when no webhook secret is configured', function () {
+    vorgio_test_set_settings(['api_token' => 'act_x']);
+
+    $controller = new WebhookController();
+    $response = $controller->handle(new WP_REST_Request());
+
+    expect($response)->toBeInstanceOf(WP_Error::class)
+        ->and($response->get_error_code())->toBe('vorgio_webhook_not_configured');
+});
+
+it('rejects requests with a tampered payload', function () {
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $request = vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 1, 'inv_1', '2026-0001'));
+    $request->set_body($request->get_body().'tampered');
+
+    $response = (new WebhookController())->handle($request);
+
+    expect($response)->toBeInstanceOf(WP_Error::class)
+        ->and($response->get_error_code())->toBe('vorgio_webhook_invalid_signature');
+});
+
+it('moves the order to the configured status on invoice.sent when trigger=invoice.sent', function () {
+    $order = vorgio_test_make_order(300);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $request = vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 300, 'inv_300', '2026-0300'));
+    $response = (new WebhookController())->handle($request);
+
+    expect($response)->toBeInstanceOf(WP_REST_Response::class)
+        ->and($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('processing');
+});
+
+it('only adds a note on invoice.sent when trigger=invoice.paid', function () {
+    $order = vorgio_test_make_order(301);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $request = vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 301, 'inv_301', '2026-0301'));
+    (new WebhookController())->handle($request);
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->not->toBeEmpty();
+});
+
+it('marks the order paid and transitions on invoice.paid', function () {
+    $order = vorgio_test_make_order(302);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $request = vorgio_test_webhook_request(vorgio_test_event_payload('invoice.paid', 302, 'inv_302', '2026-0302'));
+    (new WebhookController())->handle($request);
+
+    expect($order->get_status())->toBe('processing')
+        ->and($order->is_paid())->toBeTrue();
+});
+
+it('ignores events whose metadata points at an unknown order', function () {
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+    ]);
+
+    $request = vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 999999, 'inv_x', '2026-9999'));
+    $response = (new WebhookController())->handle($request);
+
+    expect($response)->toBeInstanceOf(WP_REST_Response::class)
+        ->and($response->get_status())->toBe(200);
+});
+
+it('falls back to looking up by invoice ID when wc_order_id is missing', function () {
+    $order = vorgio_test_make_order(303);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'completed',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 303, 'inv_303', '2026-0303');
+    unset($payload['metadata']['wc_order_id']);
+
+    $request = vorgio_test_webhook_request($payload);
+    (new WebhookController())->handle($request);
+
+    expect($order->get_status())->toBe('completed');
+});

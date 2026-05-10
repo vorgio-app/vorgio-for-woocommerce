@@ -1,0 +1,70 @@
+<?php
+
+/**
+ * Plugin Name: Vorgio for WooCommerce
+ * Plugin URI: https://app.vorgio.example/docs/integrations/payment-provider/10-woocommerce
+ * Description: Pay-by-invoice gateway backed by Vorgio. Issues a numbered invoice on checkout, emails it to the customer, and updates the order via webhooks.
+ * Version: 0.1.0
+ * Author: Vorgio
+ * Author URI: https://app.vorgio.example
+ * Text Domain: vorgio-for-woocommerce
+ * Domain Path: /languages
+ * Requires at least: 6.4
+ * Tested up to: 6.7
+ * Requires PHP: 8.2
+ * WC requires at least: 8.0
+ * WC tested up to: 9.5
+ * License: GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ *
+ * @package Vorgio\WooCommerce
+ */
+
+declare(strict_types=1);
+
+if (! defined('ABSPATH')) {
+    exit;
+}
+
+define('VORGIO_WC_VERSION', '0.1.0');
+define('VORGIO_WC_PLUGIN_FILE', __FILE__);
+define('VORGIO_WC_PLUGIN_DIR', plugin_dir_path(__FILE__));
+define('VORGIO_WC_PLUGIN_URL', plugin_dir_url(__FILE__));
+
+$autoloader = __DIR__.'/vendor/autoload.php';
+if (! is_file($autoloader)) {
+    add_action('admin_notices', static function (): void {
+        echo '<div class="notice notice-error"><p>'
+            .esc_html__('Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP.', 'vorgio-for-woocommerce')
+            .'</p></div>';
+    });
+
+    return;
+}
+
+require_once $autoloader;
+
+// HPOS compatibility declaration must run on `before_woocommerce_init`.
+add_action('before_woocommerce_init', static function (): void {
+    if (class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)) {
+        \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility(
+            'custom_order_tables',
+            VORGIO_WC_PLUGIN_FILE,
+            true,
+        );
+    }
+});
+
+add_action('plugins_loaded', static function (): void {
+    if (! class_exists('WooCommerce')) {
+        add_action('admin_notices', static function (): void {
+            echo '<div class="notice notice-error"><p>'
+                .esc_html__('Vorgio for WooCommerce requires WooCommerce to be installed and active.', 'vorgio-for-woocommerce')
+                .'</p></div>';
+        });
+
+        return;
+    }
+
+    \Vorgio\WooCommerce\Plugin::instance()->boot();
+});
