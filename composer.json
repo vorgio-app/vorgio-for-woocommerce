@@ -18,17 +18,14 @@
     ],
     "repositories": [
         {
-            "type": "path",
-            "url": "../vorgio-php",
-            "options": {
-                "symlink": false
-            }
+            "type": "vcs",
+            "url": "https://github.com/vorgio-app/vorgio-php"
         }
     ],
     "require": {
         "php": "^8.2",
         "ext-json": "*",
-        "vorgio-app/vorgio-php": "@dev"
+        "vorgio-app/vorgio-php": "^0.1"
     },
     "require-dev": {
         "humbug/php-scoper": "^0.18",
@@ -61,6 +58,6 @@
             "pestphp/pest-plugin": true
         }
     },
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "prefer-stable": true
 }
