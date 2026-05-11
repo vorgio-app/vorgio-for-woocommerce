@@ -44,7 +44,7 @@ echo "==> Regenerating staged autoloader"
     rm -f composer.json composer.lock
     cat > composer.json <<'JSON'
 {
-    "name": "vorgio/vorgio-for-woocommerce-dist",
+    "name": "vorgio-app/vorgio-for-woocommerce-dist",
     "type": "wordpress-plugin",
     "autoload": {
         "classmap": ["src/", "vendor/"]

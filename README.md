@@ -19,7 +19,7 @@ composer format         # PHP-CS-Fixer
 composer build          # Produce dist/vorgio-for-woocommerce-<version>.zip with PHP-Scoped vendor
 ```
 
-The plugin bundles the [`vorgio/vorgio-php`](https://github.com/vorgio/vorgio-php) SDK. To avoid namespace collisions with other plugins that may bundle a different SDK version, the `composer build` step runs **PHP-Scoper** to prefix all bundled vendor namespaces under `Vorgio\WooCommerce\Vendor\…` before packaging.
+The plugin bundles the [`vorgio-app/vorgio-php`](https://github.com/vorgio-app/vorgio-php) SDK. To avoid namespace collisions with other plugins that may bundle a different SDK version, the `composer build` step runs **PHP-Scoper** to prefix all bundled vendor namespaces under `Vorgio\WooCommerce\Vendor\…` before packaging.
 
 For local development the unscoped vendor is used. Scoping only happens at build time.
 

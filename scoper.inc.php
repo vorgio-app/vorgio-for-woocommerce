@@ -32,7 +32,7 @@ return [
             ->files()
             ->ignoreVCS(true)
             ->name('*.php')
-            ->in('vendor/vorgio/vorgio-php/src'),
+            ->in('vendor/vorgio-app/vorgio-php/src'),
 
         Finder::create()
             ->files()

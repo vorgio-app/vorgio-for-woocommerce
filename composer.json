@@ -1,5 +1,5 @@
 {
-    "name": "vorgio/vorgio-for-woocommerce",
+    "name": "vorgio-app/vorgio-for-woocommerce",
     "description": "Issue Vorgio invoices on WooCommerce checkout. Pay-by-invoice gateway backed by the Vorgio API.",
     "type": "wordpress-plugin",
     "license": "GPL-2.0-or-later",
@@ -7,8 +7,8 @@
     "homepage": "https://app.vorgio.example",
     "support": {
         "docs": "https://app.vorgio.example/docs/integrations/payment-provider/10-woocommerce",
-        "issues": "https://github.com/vorgio/vorgio-for-woocommerce/issues",
-        "source": "https://github.com/vorgio/vorgio-for-woocommerce"
+        "issues": "https://github.com/vorgio-app/vorgio-for-woocommerce/issues",
+        "source": "https://github.com/vorgio-app/vorgio-for-woocommerce"
     },
     "authors": [
         {
@@ -28,7 +28,7 @@
     "require": {
         "php": "^8.2",
         "ext-json": "*",
-        "vorgio/vorgio-php": "@dev"
+        "vorgio-app/vorgio-php": "@dev"
     },
     "require-dev": {
         "humbug/php-scoper": "^0.18",
