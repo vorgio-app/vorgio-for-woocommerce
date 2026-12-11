@@ -126,3 +126,33 @@ Goal met: `handle()` reads `data.invoice` / `data.mail_event_id` (`CheckoutHandl
 ## Step 1 — approved (2026-12-11)
 
 snagio: ticked
+commit: 01aae78
+
+## Browser test (2026-12-11)
+
+- **Result:** SKIPPED — backend-only fix (CheckoutHandler reads the data envelope); no browser-visible surface, and no local shop is declared in the conventions (user's decision)
+
+## Triage (2026-12-11)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+
+Already done / elsewhere: 2 owned by 01a2644f-69c7-73ac-9bcc-6f6c83f2c99f (`SdkFactory.php:31` placeholder host; `_vorgio_invoice_url` never set — both logged twice), 1 owned by 01a2644f-69a2-736c-93c5-61f0ef04bab2 (`CheckoutHandler.php:61` UUIDv7 operation id).
+Planning signal: none
+
+## Decision (2026-12-11)
+
+**Reconciliation — no version bump, no changelog entry.** No tag or GitHub release exists; 0.1.0 is unreleased, so the fix ships inside it and "Initial release" covers it. README/readme.txt and the app's WooCommerce docs page describe the intended behaviour (invoice issued, order on-hold), which the fix now delivers — nothing to change.
+
+## Reconciliation (2026-12-11)
+
+- Version / changelog: unchanged (see Decision — 0.1.0 unreleased).
+- Docs: unchanged.
+- `composer build`: ZIP built (`dist/vorgio-for-woocommerce-0.1.0.zip`); its autoloader loads `CheckoutHandler`, `Vorgio\VorgioClient`, `GuzzleHttp\Client`; the shipped `CheckoutHandler` reads `data`.
+- **Finding:** the vendor is **not scoped** — `build/output/vendor/` and the ZIP keep `namespace Vorgio;` and `namespace GuzzleHttp;`; nothing sits under `Vorgio\WooCommerce\Vendor\…`. Pre-existing build defect (non-negotiable "Scoped vendor"), not caused by this issue; no open issue owns it → `/issue` candidate.
+- `composer stan`: `[OK] No errors`.
+- Deploy tasks: none (`suspects` → none; a backend fix in an unreleased plugin).
+
+## Full suite (2026-12-11)
+
+- **Result:** GREEN — reported by the user (`composer test`)
