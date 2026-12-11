@@ -37,4 +37,21 @@ rm -rf "$OUTPUT"
     --no-interaction \
     --quiet
 
+# PHP-Scoper copies a file verbatim when it cannot process it and still
+# reports success (0.18.18 did that for every file on PHP 8.5). Refuse a
+# tree whose bundled vendor or plugin imports were left unprefixed.
+echo "==> Verifying the prefix"
+unscoped="$(
+    grep -rlE '^namespace (Vorgio|GuzzleHttp|Psr)(\\|;)' \
+        "$OUTPUT/vendor/vorgio-app" "$OUTPUT/vendor/guzzlehttp" "$OUTPUT/vendor/psr" \
+        | xargs grep -LE '^namespace Vorgio\\WooCommerce\\Vendor(\\|;)' || true
+    grep -rlE '^use (Vorgio\\(Exception|Resource|Util|VorgioClient|Webhooks|WebhookEvent)|GuzzleHttp\\|Psr\\)' \
+        "$OUTPUT/src" || true
+)"
+if [ -n "$unscoped" ]; then
+    echo 'PHP-Scoper left these files unprefixed (expected Vorgio\WooCommerce\Vendor\…):' >&2
+    echo "$unscoped" | sed "s|^$OUTPUT/|  |" | head -20 >&2
+    exit 1
+fi
+
 echo "==> Done. Scoped tree at $OUTPUT"

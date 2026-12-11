@@ -29,7 +29,7 @@
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.50",
-        "humbug/php-scoper": "^0.18",
+        "humbug/php-scoper": "^0.18.20",
         "pestphp/pest": "^3.0",
         "php-stubs/woocommerce-stubs": "^11.3",
         "php-stubs/wordpress-stubs": "^7.2",
