@@ -206,3 +206,107 @@ goal: `notPath('#^Laravel/#')` on the SDK finder, and `build/output/vendor/vorgi
 ## Step 2 — approved (2026-12-11)
 
 snagio: ticked
+commit: 08e69bf
+
+## Browser test (2026-12-11)
+
+- **Result:** SKIPPED — backend/build only (SDK bump, scoper config, CheckoutHandler operation id); no browser-visible surface and no UI walkthrough environment declared (user's decision)
+
+## Triage (2026-12-11)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | infra · `.gitignore:5` — `composer.lock` ignored, so SDK v0.8.0 is pinned only locally and the ZIP's vendor depends on resolve time | Step 1 — implemented | fix | default: track the lock (a plugin that ships its vendor needs a reproducible build; the issue asked to "update the lock") · S |
+| 2 | infra · `build/scope.sh:26` — EXIT trap turns a bash 3.2 parse error in `$( )` into exit 0, so `build.sh` zips an unchecked tree | Step 2 — implemented | fix | one-line `rc=$?; …; exit $rc`, proven by a probe run · S |
+
+Already done / elsewhere: none
+Planning signal: none
+
+## Decision (2026-12-11)
+
+**Triage — as classified (user).** Both items are fixed in Step 3. Default taken for item 1: track `composer.lock`, because a plugin that bundles its vendor in the ZIP needs a reproducible resolve.
+
+## Step 3 — started (2026-12-11)
+
+base_sha: 08e69bf7ea0c0b81ae7b0fe684d326360c537f4d
+mode: fresh
+dirty: plans/issues/01a2644f-69a2-736c-93c5-61f0ef04bab2-vorgio-for-woocommerce-upgrade-the-bundled-sdk-from-0-1-to.log.md
+dirty: plans/issues/01a2644f-69a2-736c-93c5-61f0ef04bab2-vorgio-for-woocommerce-upgrade-the-bundled-sdk-from-0-1-to.md
+
+## Step 3 — implemented (2026-12-11)
+
+base_sha: 08e69bf7ea0c0b81ae7b0fe684d326360c537f4d
+
+### Changed
+- `.gitignore` — dropped `composer.lock`, so the lock is tracked (Fix 1)
+- `composer.lock` — now tracked (added intent-to-add); pins `vorgio-app/vorgio-php` v0.8.0, `composer validate` reports it in sync with composer.json (Fix 1)
+- `build/scope.sh` — the EXIT trap keeps the script's status (`rc=$?; …; exit "$rc"`) and, via a `completed` flag set on the last line, turns any early exit that reports `$?=0` into 1 (Fix 2). The flag is needed because `/bin/bash` 3.2 hands the EXIT trap `$?=0` after a parse error: proven below, the plain `rc=$?` form still exited 0 on the parse-error case.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- infra · S · `composer.lock` (packages-dev) — the dev set was resolved on PHP 8.5 and needs PHP >= 8.4 (`symfony/process`/`string` v8.2 `>=8.4.1`, `symfony/event-dispatcher`/`options-resolver`/`stopwatch` v8 `>=8.4`, `fidry/filesystem` `^8.3`), so `composer install` with dev tools fails on 8.2/8.3. The production set is fine for the `^8.2` floor (all non-dev packages require <= 8.2; `composer check-platform-reqs --lock --no-dev` passes) and the ZIP ships no lock. Pinning `config.platform.php: 8.2` would downgrade php-scoper/pest and needs a decision (php-scoper on PHP 8.5 was the cause of the earlier unprefixed-build bug) — decision.
+
+### Verification
+```
+git ls-files --error-unmatch composer.lock → composer.lock
+jq -r '.packages[] | select(.name=="vorgio-app/vorgio-php") | .version' composer.lock → v0.8.0
+bash -n build/scope.sh → (no output, rc 0)
+composer build → ==> Built …/dist/vorgio-for-woocommerce-0.1.0.zip ; composer build rc=0 ; build/vendor-dev gone afterwards
+php -r "require 'dist/vorgio-for-woocommerce/vendor/autoload.php'; var_dump(class_exists('Vorgio\\WooCommerce\\Vendor\\Vorgio\\VorgioClient'));" → bool(true)
+composer check-platform-reqs --lock --no-dev → php 8.5.6 success (non-dev requirements)
+composer validate --no-check-publish → ./composer.json is valid
+composer stan → [OK] No errors
+```
+Verify narrowed: `vendor/bin/pest --version` is refused by the scoped-tests hook (it reads it as a full suite); ran `test -x vendor/bin/pest` + installed.json `pestphp/pest` → v3.8.6 instead — the dev vendor is back.
+
+Trap proof (`/bin/bash` 3.2.57, scratch copies of scope.sh in a fake ROOT with a stub `composer` and stub `php-scoper`; harness `/private/tmp/claude-501/s/893505951345/scratchpad/trap/run.sh`):
+```
+old exit3 rc=3 · old parse rc=0 (!) · old ok rc=0 · old unscoped rc=1   — vendor restored in all
+new exit3 rc=3 vendor=dev backup=gone
+new parse rc=1 vendor=dev backup=gone err=build/scope.sh: line 62: unexpected EOF while looking for matching `''
+new ok rc=0 vendor=dev backup=gone
+new unscoped rc=1 vendor=dev backup=gone err=PHP-Scoper left these files unprefixed …
+```
+(An intermediate version with only `rc=$?; …; exit $rc` gave `parse rc=0`, same as old.)
+tree: bd4835112dc939fe7336fd0e4f3056ca28993829
+
+### Self-critique
+- The plan named the trap form `rc=$?; …; exit $rc`; on bash 3.2 that alone does not satisfy the step's own Verify (parse error still exits 0), hence the `completed` flag. Considered `set -o errtrace`/ERR traps — they do not fire on parse errors either.
+- If the trap's `rm`/`mv` fails, `set -e` ends the trap with that command's non-zero status and skips the `exit` — still non-zero, but `vendor/` would then not be restored (same as before this step).
+- The lock content was not re-resolved; it is the one Step 1 produced. `composer validate` confirms it matches composer.json.
+- Least sure: whether the dev-set PHP >= 8.4 requirement matters to anyone (CI? none found in the repo) — left as carry-forward.
+
+### Pressure-test questions for the reviewer
+1. Does every exit path restore `vendor/` and remove `build/vendor-dev`, including success (rc 0) and the unprefixed-tree `exit 1`?
+2. Is there any path that reaches `completed=1` without having run the prefix check (e.g. an `exit 0` added earlier)? There is none today.
+3. Is the lock's production set really PHP 8.2-installable (`jq '.packages[].require.php'`)?
+
+## Step 3 — reviewed (2026-12-11)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- infra · S · `composer.lock` (packages-dev) — dev set needs PHP >= 8.4 (`symfony/process`/`string` v8.2.1 `>=8.4.1`, `symfony/event-dispatcher`/`options-resolver`/`stopwatch` v8 `>=8.4`, `fidry/filesystem` 1.3.0 `^8.3`), so `composer install` with dev tools fails on 8.2/8.3; confirmed from the lock, same item the implementer logged — decision (pin `config.platform.php` vs. keep php-scoper/pest on newer PHP)
+
+### Checked
+Goal: `.gitignore` no longer ignores `composer.lock`, lock tracked and pins vorgio-php v0.8.0; trap restores `vendor/` and keeps the status · fast Verify run myself: `git ls-files --error-unmatch composer.lock` → composer.lock, `jq … composer.lock` → v0.8.0, `bash -n build/scope.sh` → ok; `composer build` taken from the log (logged, tree match); `vendor/bin/pest --version` narrowed (hook) — Verify narrowed · independent trap proof under /bin/bash 3.2.57 with the exact trap line in a scratch harness: success rc=0, `exit 3` rc=3, early `exit 0` rc=1, parse error with a quote in a comment inside `$( )` rc=1 — `vendor/` restored and backup gone in all four · `build/build.sh` runs `set -euo pipefail` and calls scope.sh, so a non-zero status stops the ZIP · `composer check-platform-reqs --lock --no-dev` → success; production `require.php` all <= ^8.2 · `composer stan` → [OK] No errors · conventions: Non-negotiables (scoped vendor: build passes per log), Framework correctness, Tests & hygiene (no PHP changed, no test needed), Static analysis · self-critique claims verified (plain `rc=$?` insufficient on 3.2 — reproduced; trap rm/mv failure path unchanged from before) · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Yes. The trap is installed right after the backup `mv`; every later exit (success, `exit 1` on an unprefixed tree, any `set -e` failure, a parse error) runs it, and it does `rm -rf vendor; mv build/vendor-dev vendor` before deciding the status. The only earlier exit (php-scoper missing) happens before the backup, so there is nothing to restore. Reproduced for success/exit 3/exit 0/parse error in a 3.2 harness.
+2. No. `completed=1` is the last line, after the prefix check and its `exit 1`; no `exit 0` exists earlier. An `exit 0` added later would be turned into rc=1 (proven), which fails safe.
+3. Yes. `jq '.packages[].require.php'` gives guzzle/psr7/promises `^7.2.5 || ^8.0`, psr/* `^7…||^8` / `>=7.1`, symfony/deprecation-contracts `>=8.1`, vorgio-php `^8.2`; lock `platform.php` is `^8.2`; `check-platform-reqs --lock --no-dev` passes.
+
+## Step 3 — approved (2026-12-11)
+
+snagio: ticked

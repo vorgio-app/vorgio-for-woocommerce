@@ -23,7 +23,12 @@ echo "==> Backing up dev vendor"
 rm -rf "$ROOT/build/vendor-dev"
 mv "$ROOT/vendor" "$ROOT/build/vendor-dev"
 
-trap 'rm -rf "$ROOT/vendor"; mv "$ROOT/build/vendor-dev" "$ROOT/vendor"' EXIT
+# Restore the dev vendor on every exit and keep the script's own status, so
+# a failure anywhere below (also inside the prefix check) stops build.sh.
+# bash 3.2 (macOS) hands the trap $?=0 after a parse error, so leaving
+# before the last line counts as a failure even when $? says otherwise.
+completed=0
+trap 'rc=$?; rm -rf "$ROOT/vendor"; mv "$ROOT/build/vendor-dev" "$ROOT/vendor"; if [ "$rc" -eq 0 ] && [ "$completed" -ne 1 ]; then rc=1; fi; exit "$rc"' EXIT
 
 echo "==> Installing production-only vendor"
 composer install --no-dev --no-interaction --no-progress --quiet
@@ -59,3 +64,4 @@ if [ -n "$unscoped" ]; then
 fi
 
 echo "==> Done. Scoped tree at $OUTPUT"
+completed=1

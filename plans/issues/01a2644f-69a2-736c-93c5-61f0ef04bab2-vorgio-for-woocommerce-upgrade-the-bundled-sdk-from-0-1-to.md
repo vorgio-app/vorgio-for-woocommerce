@@ -59,3 +59,14 @@ The plugin requires `vorgio-app/vorgio-php: ^0.1` through a `repositories` VCS e
 - **Review hardest:** that the widened grep in `scope.sh` does not match the plugin's own `use Vorgio\WooCommerce\…` imports, which would make every build fail. Prove it by running the build, not by reading the regex.
 - **Risks:** `composer build` swaps `vendor/` out and back (trap); an interrupted run leaves `build/vendor-dev`. The dev vendor must be intact afterwards (`vendor/bin/pest --version`).
 - **Walkthrough:** none
+
+### Step 3 — Track composer.lock and keep build/scope.sh's exit status through its trap — ✅ done
+
+- **Goal:** Triage fixes, user-approved "as classified".
+  - Fix 1: `composer.lock` is removed from `.gitignore` and committed, so it pins `vorgio-app/vorgio-php` v0.8.0 for every build.
+  - Fix 2: the EXIT trap in `build/scope.sh` restores `vendor/` and then exits with the script's own status (`trap 'rc=$?; …; exit $rc' EXIT`). A parse or command error inside the prefix check therefore stops `build.sh` instead of zipping an unchecked tree.
+- **Files:** `.gitignore` — drop `composer.lock`; `composer.lock` — now tracked; `build/scope.sh` — trap keeps `$?`
+- **Verify:** `git ls-files --error-unmatch composer.lock && jq -r '.packages[] | select(.name=="vorgio-app/vorgio-php") | .version' composer.lock && bash -n build/scope.sh && composer build && vendor/bin/pest --version`. The lock is tracked and names `v0.8.0`, the build still passes, and the dev vendor is back. The trap must also be proven: in a scratch copy of `scope.sh` with a forced `exit 3` (and, under `/bin/bash` 3.2, a parse error inside the `$( )`), the script must exit non-zero, and `vendor/` must be restored.
+- **Review hardest:** that `vendor/` is still restored on every exit path, including success, and that the status of a successful build stays 0.
+- **Risks:** the committed lock was resolved on PHP 8.5 locally; a lock with packages above the `^8.2` floor would break installs on 8.2. Check `composer check-platform-reqs --lock` or the lock's `platform` and `php` requirements.
+- **Walkthrough:** none

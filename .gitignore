@@ -2,7 +2,6 @@
 /vendor-scoped/
 /dist/
 /build/output/
-composer.lock
 .phpunit.result.cache
 .phpunit.cache/
 .php-cs-fixer.cache
