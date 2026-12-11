@@ -155,3 +155,53 @@ it('falls back to looking up by invoice ID when wc_order_id is missing', functio
 
     expect($order->get_status())->toBe('completed');
 });
+
+it('accepts a signature header carrying an old and the current v1 value during secret rotation', function () {
+    $order = vorgio_test_make_order(304);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $body = json_encode(vorgio_test_event_payload('invoice.sent', 304, 'inv_304', '2026-0304'), JSON_THROW_ON_ERROR);
+    $timestamp = time();
+    $old = hash_hmac('sha256', $timestamp.'.'.$body, 'whsec_previous_secret');
+    $current = hash_hmac('sha256', $timestamp.'.'.$body, SECRET);
+
+    $request = new WP_REST_Request();
+    $request->set_body($body);
+    $request->set_header('Vorgio-Signature', 't='.$timestamp.',v1='.$old.',v1='.$current);
+
+    $response = (new WebhookController())->handle($request);
+
+    expect($response)->toBeInstanceOf(WP_REST_Response::class)
+        ->and($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('processing');
+});
+
+it('rejects a signature header whose v1 values were all made with foreign secrets', function () {
+    $order = vorgio_test_make_order(305);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $body = json_encode(vorgio_test_event_payload('invoice.sent', 305, 'inv_305', '2026-0305'), JSON_THROW_ON_ERROR);
+    $timestamp = time();
+    $foreignA = hash_hmac('sha256', $timestamp.'.'.$body, 'whsec_foreign_a');
+    $foreignB = hash_hmac('sha256', $timestamp.'.'.$body, 'whsec_foreign_b');
+
+    $request = new WP_REST_Request();
+    $request->set_body($body);
+    $request->set_header('Vorgio-Signature', 't='.$timestamp.',v1='.$foreignA.',v1='.$foreignB);
+
+    $response = (new WebhookController())->handle($request);
+
+    expect($response)->toBeInstanceOf(WP_Error::class)
+        ->and($response->get_error_code())->toBe('vorgio_webhook_invalid_signature')
+        ->and($order->get_status())->toBe('on-hold');
+});

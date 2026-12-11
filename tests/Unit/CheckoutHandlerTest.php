@@ -7,6 +7,10 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Psr\Http\Message\RequestInterface;
+use Vorgio\Support\OperationDerivation;
+use Vorgio\Support\RetryPolicy;
+use Vorgio\Util\Uuid;
 use Vorgio\VorgioClient;
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Gateway;
@@ -16,9 +20,10 @@ use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
 /**
  * Injects a real VorgioClient whose HTTP layer answers from `$responses`, via
  * the `vorgio_wc_sdk_client` filter. Every request the client sends is
- * appended to the returned history array.
+ * appended to the returned history array. The client keeps the SDK's default
+ * retry count (3 retries on 5xx/transport errors) but without the delays.
  *
- * @param  array<int, Response>  $responses
+ * @param  array<int, Response|callable(RequestInterface): Response>  $responses
  * @return ArrayObject<int, array<string, mixed>>
  */
 function vorgio_test_mock_sdk(array $responses): ArrayObject
@@ -31,6 +36,7 @@ function vorgio_test_mock_sdk(array $responses): ArrayObject
         token: 'act_test',
         baseUrl: 'https://vorgio.app',
         httpClient: new GuzzleClient(['handler' => $stack, 'http_errors' => false]),
+        retry: new RetryPolicy(backoffMs: [0, 0, 0]),
     );
 
     add_filter('vorgio_wc_sdk_client', fn () => $client);
@@ -72,6 +78,30 @@ function vorgio_test_checkout_order(int $id, string $paymentMethod = Gateway::ID
         city: 'Berlin',
         lineItems: [new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0)],
     );
+}
+
+/**
+ * A `201` checkout response in the API's shape (`data` envelope).
+ */
+function vorgio_test_checkout_created(): Response
+{
+    return new Response(201, ['Content-Type' => 'application/json'], json_encode([
+        'data' => [
+            'client_id' => '0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e',
+            'invoice' => ['id' => '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b', 'number' => '2026-0042'],
+            'mail_event_id' => '0193f7b0-3d5e-7f20-9a0b-2c3d4e5f6a7b',
+        ],
+    ], JSON_THROW_ON_ERROR));
+}
+
+/**
+ * The `Idempotency-Key` header of the n-th request in `$history`.
+ *
+ * @param  ArrayObject<int, array<string, mixed>>  $history
+ */
+function vorgio_test_idempotency_key(ArrayObject $history, int $index): string
+{
+    return $history[$index]['request']->getHeaderLine('Idempotency-Key');
 }
 
 /**
@@ -161,10 +191,12 @@ it('marks the order failed and names the retry delay when rate limited', functio
         ->and($history)->toHaveCount(1);
 });
 
-it('marks the order failed and carries the status code on an API error', function () {
-    $history = vorgio_test_mock_sdk([
-        vorgio_test_problem(500, 'Server Error', 'Something went wrong.'),
-    ]);
+it('marks the order failed and carries the status code once the SDK has retried a server error', function () {
+    // The SDK retries 5xx three times: four attempts, all under one key.
+    $history = vorgio_test_mock_sdk(array_map(
+        static fn (): Response => vorgio_test_problem(500, 'Server Error', 'Something went wrong.'),
+        range(1, 4),
+    ));
 
     $order = vorgio_test_checkout_order(503);
 
@@ -174,7 +206,12 @@ it('marks the order failed and carries the status code on an API error', functio
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
         ->toBe('Server Error: Something went wrong. (500)')
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
-        ->and($history)->toHaveCount(1);
+        ->and($history)->toHaveCount(4)
+        ->and(array_unique(array_map(
+            static fn (int $i): string => vorgio_test_idempotency_key($history, $i),
+            [0, 1, 2, 3],
+        )))->toBe([vorgio_test_idempotency_key($history, 0)])
+        ->and(vorgio_test_idempotency_key($history, 0))->not->toBe('');
 });
 
 it('marks the order failed without calling Vorgio when no API token is configured', function () {
@@ -204,4 +241,86 @@ it('leaves an order paid with another payment method untouched', function () {
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
         ->and($order->get_notes())->toBe([])
         ->and($history)->toHaveCount(0);
+});
+
+it('generates a UUIDv7 operation id and saves it on the order before calling Vorgio', function () {
+    $order = vorgio_test_checkout_order(510);
+    $savedBeforeRequest = null;
+
+    $history = vorgio_test_mock_sdk([
+        function (RequestInterface $request) use ($order, &$savedBeforeRequest): Response {
+            $savedBeforeRequest = $order->get_saved_meta();
+
+            return vorgio_test_checkout_created();
+        },
+    ]);
+
+    (new CheckoutHandler())->handle(510, [], $order);
+
+    $operationId = $order->get_meta(CheckoutHandler::META_OPERATION_ID);
+    $bytes = (string) hex2bin(str_replace('-', '', $operationId));
+
+    expect($operationId)->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/')
+        ->and(ord($bytes[6]) >> 4)->toBe(7)
+        ->and(ord($bytes[8]) >> 6)->toBe(0b10)
+        ->and($savedBeforeRequest)->toHaveCount(1)
+        ->and($savedBeforeRequest[0][CheckoutHandler::META_OPERATION_ID] ?? null)->toBe($operationId)
+        ->and($history)->toHaveCount(1)
+        ->and(vorgio_test_idempotency_key($history, 0))
+        ->toBe((new OperationDerivation($operationId))->idempotencyKey('checkout.create'));
+});
+
+it('sends the same Idempotency-Key when the hook fires twice for the same order', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created(), vorgio_test_checkout_created()]);
+
+    $order = vorgio_test_checkout_order(511);
+    expect($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe('');
+
+    $handler = new CheckoutHandler();
+    $handler->handle(511, [], $order);
+    $firstOperationId = $order->get_meta(CheckoutHandler::META_OPERATION_ID);
+    $handler->handle(511, [], $order);
+
+    expect($history)->toHaveCount(2)
+        ->and(vorgio_test_idempotency_key($history, 0))->not->toBe('')
+        ->and(vorgio_test_idempotency_key($history, 1))->toBe(vorgio_test_idempotency_key($history, 0))
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe($firstOperationId);
+});
+
+it('reuses an operation id already stored on the order', function () {
+    $stored = Uuid::v7();
+    $order = vorgio_test_checkout_order(512);
+    $order->update_meta_data(CheckoutHandler::META_OPERATION_ID, $stored);
+    $savesBeforeRequest = null;
+
+    $history = vorgio_test_mock_sdk([
+        function (RequestInterface $request) use ($order, &$savesBeforeRequest): Response {
+            $savesBeforeRequest = count($order->get_saved_meta());
+
+            return vorgio_test_checkout_created();
+        },
+    ]);
+
+    (new CheckoutHandler())->handle(512, [], $order);
+
+    expect($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe($stored)
+        ->and($savesBeforeRequest)->toBe(0)
+        ->and(vorgio_test_idempotency_key($history, 0))
+        ->toBe((new OperationDerivation($stored))->idempotencyKey('checkout.create'));
+});
+
+it('replaces a stored operation id that is not a UUIDv7 instead of failing the checkout', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+
+    $order = vorgio_test_checkout_order(513);
+    $order->update_meta_data(CheckoutHandler::META_OPERATION_ID, 'wc-order-513-wc_order_test');
+
+    (new CheckoutHandler())->handle(513, [], $order);
+
+    $operationId = $order->get_meta(CheckoutHandler::META_OPERATION_ID);
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($operationId)->toMatch('/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/')
+        ->and(vorgio_test_idempotency_key($history, 0))
+        ->toBe((new OperationDerivation($operationId))->idempotencyKey('checkout.create'));
 });

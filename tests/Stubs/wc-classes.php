@@ -22,6 +22,9 @@ class WC_OrderStub
     /** @var array<int, array{type: string, fn: string|null}> */
     private array $notes = [];
 
+    /** @var array<int, array<string, string>> Meta as it stood at each save(), oldest first. */
+    private array $savedMeta = [];
+
     public function __construct(
         private int $id = 1,
         private string $paymentMethod = '',
@@ -213,7 +216,17 @@ class WC_OrderStub
 
     public function save(): int
     {
+        $this->savedMeta[] = $this->meta;
+
         return $this->id;
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    public function get_saved_meta(): array
+    {
+        return $this->savedMeta;
     }
 
     public function is_paid(): bool

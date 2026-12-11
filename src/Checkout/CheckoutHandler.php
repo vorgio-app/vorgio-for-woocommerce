@@ -8,6 +8,7 @@ use Vorgio\Exception\VorgioApiException;
 use Vorgio\Exception\VorgioException;
 use Vorgio\Exception\VorgioRateLimitedException;
 use Vorgio\Exception\VorgioValidationException;
+use Vorgio\Util\Uuid;
 use Vorgio\WooCommerce\Gateway;
 use Vorgio\WooCommerce\Support\Logger;
 use Vorgio\WooCommerce\Support\SdkFactory;
@@ -29,6 +30,10 @@ final class CheckoutHandler
     public const META_INVOICE_URL = '_vorgio_invoice_url';
     public const META_MAIL_EVENT_ID = '_vorgio_mail_event_id';
     public const META_CHECKOUT_ERROR = '_vorgio_checkout_error';
+    public const META_OPERATION_ID = '_vorgio_operation_id';
+
+    /** Canonical UUIDv7: version nibble 7, RFC 9562 variant (10xx). */
+    private const UUID_V7_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i';
 
     public function register(): void
     {
@@ -58,14 +63,10 @@ final class CheckoutHandler
 
         $payload = PayloadBuilder::build($order, SdkFactory::settings());
 
-        $idempotencyKey = sprintf(
-            'wc-order-%d-%s',
-            (int) $order->get_id(),
-            substr((string) $order->get_order_key(), 0, 16),
-        );
+        $operationId = $this->operationIdFor($order);
 
         try {
-            $response = $client->checkouts()->create($payload, $idempotencyKey);
+            $response = $client->checkouts()->create($payload, operationId: $operationId);
         } catch (VorgioValidationException $e) {
             $this->markFailed($order, $this->formatValidationErrors($e), $e);
 
@@ -131,6 +132,29 @@ final class CheckoutHandler
             'invoice_id' => $invoiceId,
             'invoice_number' => $invoiceNumber,
         ]);
+    }
+
+    /**
+     * The order's Vorgio operation id: read from order meta, or generated as
+     * a fresh UUIDv7 and saved before any request goes out, so a hook re-fire
+     * or a crash mid-request replays the same `Idempotency-Key` instead of
+     * creating a second invoice.
+     *
+     * A stored value that is not a UUIDv7 can never have reached the API (the
+     * SDK refuses it before sending), so it is replaced rather than reused.
+     */
+    private function operationIdFor(WC_Order $order): string
+    {
+        $stored = (string) $order->get_meta(self::META_OPERATION_ID);
+        if (preg_match(self::UUID_V7_PATTERN, $stored) === 1) {
+            return $stored;
+        }
+
+        $operationId = Uuid::v7();
+        $order->update_meta_data(self::META_OPERATION_ID, $operationId);
+        $order->save();
+
+        return $operationId;
     }
 
     private function markFailed(WC_Order $order, string $reason, ?\Throwable $exception = null): void
