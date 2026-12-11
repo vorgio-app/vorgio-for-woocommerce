@@ -92,11 +92,13 @@ final class CheckoutHandler
             return;
         }
 
-        $invoice = is_array($response['invoice'] ?? null) ? $response['invoice'] : [];
+        // The API wraps the result in `data`: {data: {client_id, invoice: {…}, mail_event_id}}.
+        $data = is_array($response['data'] ?? null) ? $response['data'] : [];
+        $invoice = is_array($data['invoice'] ?? null) ? $data['invoice'] : [];
         $invoiceId = (string) ($invoice['id'] ?? '');
         $invoiceNumber = (string) ($invoice['number'] ?? '');
         $invoiceUrl = (string) ($invoice['url'] ?? '');
-        $mailEventId = (string) ($response['mail_event_id'] ?? '');
+        $mailEventId = (string) ($data['mail_event_id'] ?? '');
 
         if ($invoiceId === '') {
             $this->markFailed($order, __('Vorgio response did not include an invoice ID.', 'vorgio-for-woocommerce'));
