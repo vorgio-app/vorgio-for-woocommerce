@@ -310,3 +310,17 @@ Goal: `.gitignore` no longer ignores `composer.lock`, lock tracked and pins vorg
 ## Step 3 — approved (2026-12-11)
 
 snagio: ticked
+commit: 20de63f
+
+## Reconciliation (2026-12-11)
+
+- Version / changelog: unchanged (D5 — 0.1.0 unreleased, "Initial release" covers it).
+- Docs: README.md / readme.txt unaffected. The app page `10-woocommerce.md` (en/de, line 62) still names the `wc-order-{id}-{order_key}` key; that is owned by the open docs issue `01a2644f-6ac8-721d-a633-db87bf247908`, whose criteria list exactly that line, so no new issue.
+- `composer build`: rc 0, `dist/vorgio-for-woocommerce-0.1.0.zip`; the classmap check prints `bool(true)`.
+- `composer stan`: `[OK] No errors`.
+- Deploy tasks: none (`suspects` → none; unreleased plugin).
+- Post-triage carry-forward (Step 3): the lock's dev packages need PHP ≥ 8.4. Owned by the release-hygiene issue `01a2644f-6a52-7144-be3c-933d8546f4b7`, whose CI matrix runs PHP 8.2–8.5 with dev tools. Noted, not filed.
+
+## Full suite (2026-12-11)
+
+- **Result:** GREEN — reported by the user (`composer test`)
