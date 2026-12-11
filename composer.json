@@ -28,11 +28,13 @@
         "vorgio-app/vorgio-php": "^0.1"
     },
     "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.50",
         "humbug/php-scoper": "^0.18",
         "pestphp/pest": "^3.0",
-        "phpunit/phpunit": "^11.0",
-        "friendsofphp/php-cs-fixer": "^3.50",
-        "phpstan/phpstan": "^2.0"
+        "php-stubs/woocommerce-stubs": "^11.3",
+        "php-stubs/wordpress-stubs": "^7.2",
+        "phpstan/phpstan": "^2.0",
+        "phpunit/phpunit": "^11.0"
     },
     "autoload": {
         "psr-4": {
@@ -48,7 +50,7 @@
         "test": "vendor/bin/pest",
         "lint": "vendor/bin/php-cs-fixer fix --dry-run --diff",
         "format": "vendor/bin/php-cs-fixer fix",
-        "stan": "vendor/bin/phpstan analyse",
+        "stan": "vendor/bin/phpstan analyse --memory-limit=1G",
         "scope": "build/scope.sh",
         "build": "build/build.sh"
     },

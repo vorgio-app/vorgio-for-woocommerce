@@ -77,8 +77,8 @@
 ## Static analysis
 
 - Command: `composer stan`
-- Green: `[OK] No errors` (red until the release-hygiene issue adds the WordPress /
-  WooCommerce stubs; until then a step must not add new errors)
+- Green: `[OK] No errors` (the first run after a stub update takes a few minutes; WordPress and
+  WooCommerce symbols come from `php-stubs/*`, listed under `scanFiles` in `phpstan.neon.dist`)
 
 ## Full suite
 

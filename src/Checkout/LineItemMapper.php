@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Vorgio\WooCommerce\Checkout;
 
 use WC_Order;
+use WC_Order_Item_Fee;
 use WC_Order_Item_Product;
+use WC_Order_Item_Shipping;
 
 /**
  * Convert a WooCommerce order's line items, fees, and shipping lines into
@@ -29,8 +31,11 @@ final class LineItemMapper
     {
         $positions = [];
 
-        /** @var WC_Order_Item_Product $item */
         foreach ($order->get_items() as $item) {
+            if (! $item instanceof WC_Order_Item_Product) {
+                continue;
+            }
+
             $name = (string) $item->get_name();
             $quantity = (int) $item->get_quantity();
             $subtotalCents = self::moneyToCents((float) $item->get_subtotal());
@@ -45,6 +50,10 @@ final class LineItemMapper
         }
 
         foreach ($order->get_items('shipping') as $shipping) {
+            if (! $shipping instanceof WC_Order_Item_Shipping) {
+                continue;
+            }
+
             $totalCents = self::moneyToCents((float) $shipping->get_total());
             if ($totalCents <= 0) {
                 continue;
@@ -59,6 +68,10 @@ final class LineItemMapper
         }
 
         foreach ($order->get_items('fee') as $fee) {
+            if (! $fee instanceof WC_Order_Item_Fee) {
+                continue;
+            }
+
             $totalCents = self::moneyToCents((float) $fee->get_total());
             $positions[] = [
                 'name' => (string) $fee->get_name(),

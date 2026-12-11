@@ -110,10 +110,7 @@ final class PayloadBuilder
     {
         $default = (string) ($settings['default_language'] ?? 'de');
 
-        $locale = '';
-        if (method_exists($order, 'get_meta')) {
-            $locale = (string) $order->get_meta('wp_user_locale', true);
-        }
+        $locale = (string) $order->get_meta('wp_user_locale', true);
 
         if ($locale === '') {
             $locale = (string) ($order->get_meta('_locale', true) ?? '');

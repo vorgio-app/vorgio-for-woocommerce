@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Vorgio\WooCommerce\Checkout\LineItemMapper;
+use Vorgio\WooCommerce\Tests\Stubs\WC_FeeItemStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
+use Vorgio\WooCommerce\Tests\Stubs\WC_ShippingItemStub;
 
 it('maps a single line item to a fixed position with per-unit cents', function () {
     $order = new WC_OrderStub(
@@ -27,7 +29,7 @@ it('appends shipping as its own position when shipping cost is positive', functi
     $order = new WC_OrderStub(
         id: 101,
         lineItems: [new WC_OrderItemStub(name: 'Mug', quantity: 1, subtotal: 12.00, total: 12.00)],
-        shippingItems: [new WC_OrderItemStub(name: 'DHL', quantity: 1, subtotal: 0.0, total: 4.99)],
+        shippingItems: [new WC_ShippingItemStub(name: 'DHL', quantity: 1, subtotal: 0.0, total: 4.99)],
     );
 
     $positions = LineItemMapper::map($order);
@@ -41,7 +43,7 @@ it('skips zero-cost shipping lines', function () {
     $order = new WC_OrderStub(
         id: 102,
         lineItems: [new WC_OrderItemStub(name: 'Mug', quantity: 1, subtotal: 12.00, total: 12.00)],
-        shippingItems: [new WC_OrderItemStub(name: 'Pickup', quantity: 1, subtotal: 0.0, total: 0.0)],
+        shippingItems: [new WC_ShippingItemStub(name: 'Pickup', quantity: 1, subtotal: 0.0, total: 0.0)],
     );
 
     expect(LineItemMapper::map($order))->toHaveCount(1);
@@ -51,7 +53,7 @@ it('appends fees as positions', function () {
     $order = new WC_OrderStub(
         id: 103,
         lineItems: [new WC_OrderItemStub(name: 'Item', quantity: 1, subtotal: 10.00, total: 10.00)],
-        feeItems: [new WC_OrderItemStub(name: 'Gift wrap', quantity: 1, subtotal: 0.0, total: 2.50)],
+        feeItems: [new WC_FeeItemStub(name: 'Gift wrap', quantity: 1, subtotal: 0.0, total: 2.50)],
     );
 
     $positions = LineItemMapper::map($order);

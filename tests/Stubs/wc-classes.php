@@ -268,6 +268,22 @@ class WC_OrderItemStub
     }
 }
 
+class WC_ShippingItemStub extends WC_OrderItemStub
+{
+}
+
+class WC_FeeItemStub extends WC_OrderItemStub
+{
+}
+
+if (! class_exists(\WC_Order_Item_Shipping::class, false)) {
+    class_alias(WC_ShippingItemStub::class, \WC_Order_Item_Shipping::class);
+}
+
+if (! class_exists(\WC_Order_Item_Fee::class, false)) {
+    class_alias(WC_FeeItemStub::class, \WC_Order_Item_Fee::class);
+}
+
 if (! class_exists(\WC_Order::class, false)) {
     class_alias(WC_OrderStub::class, \WC_Order::class);
 }
@@ -275,4 +291,3 @@ if (! class_exists(\WC_Order::class, false)) {
 if (! class_exists(\WC_Order_Item_Product::class, false)) {
     class_alias(WC_OrderItemStub::class, \WC_Order_Item_Product::class);
 }
-
