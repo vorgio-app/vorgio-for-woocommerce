@@ -8,3 +8,5 @@ composer.lock
 .php-cs-fixer.cache
 .phpstan.cache/
 .DS_Store
+.claude/.work-issue-active
+.env
