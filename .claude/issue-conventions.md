@@ -8,7 +8,7 @@
      with the app and the other packages); an issue for this repo names
      `vorgio-for-woocommerce` in its title. -->
 
-- **Server contract.** The Vorgio app (`../vorgio`, `/api/v1`) is the source of
+- **Server contract.** The Vorgio app (`../vorgio-app`, `/api/v1`) is the source of
   truth. Responses are wrapped in `data` (`POST /v1/checkouts` →
   `data.invoice`, `data.mail_event_id`); webhooks are `{id, type, created_at, data:
   {invoice}, metadata}`. Never assume a field the server does not send; check the
@@ -108,6 +108,6 @@
   in `vorgio-for-woocommerce.php`, `Stable tag` in `readme.txt`.
 - Add the change to the `== Changelog ==` of `readme.txt` (and CHANGELOG.md once it exists).
 - Update README.md / readme.txt where behaviour or settings changed; the app's docs
-  page `../vorgio/prezet/content/{en,de}/integrations/payment-provider/10-woocommerce.md`
+  page `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/10-woocommerce.md`
   must say the same (file an issue there rather than editing the app from here).
 - Run `composer build` and check the ZIP loads its scoped autoloader.
