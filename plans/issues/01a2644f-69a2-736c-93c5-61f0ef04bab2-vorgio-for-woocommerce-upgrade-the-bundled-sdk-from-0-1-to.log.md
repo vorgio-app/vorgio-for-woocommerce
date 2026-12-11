@@ -130,3 +130,79 @@ Goal: `composer.json` `^0.8`, VCS repo gone, lock at v0.8.0 locally; `operationI
 ## Step 1 — approved (2026-12-11)
 
 snagio: ticked
+commit: 7ba6310
+
+## Step 2 — started (2026-12-11)
+
+base_sha: 7ba6310635cb1d18ecd85a1821286151e57add1d
+mode: fresh
+dirty: plans/issues/01a2644f-69a2-736c-93c5-61f0ef04bab2-vorgio-for-woocommerce-upgrade-the-bundled-sdk-from-0-1-to.log.md
+dirty: plans/issues/01a2644f-69a2-736c-93c5-61f0ef04bab2-vorgio-for-woocommerce-upgrade-the-bundled-sdk-from-0-1-to.md
+
+## Step 2 — implemented (2026-12-11)
+
+base_sha: 7ba6310
+
+### Changed
+- `scoper.inc.php` — SDK finder gets `->notPath('#^Laravel/#')` plus a comment (D3); the anchored regex drops only `src/Laravel/…`, not a path that merely contains "Laravel". `Vorgio\Support\…` needed no config change: it is prefixed like the rest of the SDK (`OperationDerivation` resolves in the dist classmap).
+- `build/scope.sh` — the plugin-source import check now flags every `use [function|const] Vorgio\…|GuzzleHttp\…|Psr\…` whose target is not under `Vorgio\WooCommerce\` (which covers the scoped `Vorgio\WooCommerce\Vendor\…`), instead of a fixed list of SDK sub-namespaces that missed `Support`. Trailing `|| true` because under `pipefail` an empty `grep -v` returns 1. The explanatory comment sits above the `$( )`: bash 3.2 (macOS `/usr/bin/env bash`) parses backticks and apostrophes in comments inside a command substitution, which broke my first draft.
+- `plans/sdk-v0.2.0-upgrade.md` — deleted. The plan called it untracked, but it is **tracked**, so `git status` shows `D`: the step commit has to include the deletion.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- infra · S · `build/scope.sh:25` — the EXIT trap (`mv … vendor`) replaces the script's exit status when bash 3.2 hits a parse error inside a `$( )`. Probe: the same parse error gives rc=2 without the trap and rc=0 with it, so `build.sh` went on and zipped an unchecked tree during my broken first draft. Ordinary failures (`exit 1`, `set -e`) keep their status (probe: rc=1 with trap). Fix: `trap 'rc=$?; …; exit $rc' EXIT`. Why not now: outside this step's goal, and there is no shell test harness to give it a failing test.
+
+### Verification
+```
+composer build && php -r "…var_dump(class_exists(…VorgioClient), class_exists(…Support\OperationDerivation), class_exists(…Util\Uuid));" && ! find dist/vorgio-for-woocommerce/vendor -path '*vorgio-php/src/Laravel*' | grep -q . && grep -q 'Vendor\\Vorgio\\Util\\Uuid' dist/vorgio-for-woocommerce/src/Checkout/CheckoutHandler.php
+  → ==> Verifying the prefix / ==> Done. Scoped tree at …/build/output / ==> Built …/dist/vorgio-for-woocommerce-0.1.0.zip
+  → bool(true) bool(true) bool(true); exit=0
+unzip -l dist/vorgio-for-woocommerce-0.1.0.zip | grep -c Laravel → 0   (…vorgio-php/src/Support → 3 entries)
+Negative check: copy of build/output + src/Planted.php (`use Vorgio\WooCommerce\Gateway;` + `use Vorgio\Support\OperationDerivation;`) + src/Planted2.php (`use function Vorgio\Foo\bar;`), running the exact `unscoped="$(…)"` block extracted from scope.sh
+  → lists Planted.php and Planted2.php; without them → [] rc=0
+dev vendor after the build: build/ holds no vendor-dev, vendor/bin/pest present (`pest --version` is refused by the scoped-tests hook, so I checked that the file exists)
+composer lint → {"files":[]} (clean)
+composer stan → [OK] No errors
+```
+composer build is slow (it boots composer + scoper) · tree 669f27fa776d8c01a45ee8c479d89e0fafd68628
+tree: 669f27fa776d8c01a45ee8c479d89e0fafd68628
+
+### Self-critique
+- I chose `{ grep -rn … || true; } | grep -v '<file>:<line>:use … Vorgio\WooCommerce\'` over a per-file `grep -L` because one file can hold plugin imports and an unscoped import together; `-L` would miss that file. The `^[^:]+:` prefix assumes the output path has no colon. That holds for this repo's paths.
+- Only top-of-line `use` imports are checked, as before. Fully qualified `\Vorgio\Foo` references in code bodies are not grepped. The plugin uses none today.
+- Least sure: whether `notPath('#^Laravel/#')` holds on Windows separators. Symfony Finder normalises the relative path to `/`, and the build only runs on macOS/Linux anyway.
+
+### Pressure-test questions for the reviewer
+1. Run `composer build` yourself: does it pass "Verifying the prefix" with the plugin's own `use Vorgio\WooCommerce\…` imports (the step's "Review hardest")?
+2. Does the commit for this step include the deletion of the tracked `plans/sdk-v0.2.0-upgrade.md`?
+3. Is `vendor/` the full dev vendor again after the build (`ls build` shows no `vendor-dev`; `vendor/bin/pest` exists)?
+
+## Step 2 — reviewed (2026-12-11)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none (the implementer's `build/scope.sh:26` EXIT-trap exit-status item stands as logged: confirmed the trap does not re-raise `$?`; a one-line fix, but there is no shell test harness to pin it, so it cannot meet the fixed-alongside test rule)
+
+### Checked
+goal: `notPath('#^Laravel/#')` on the SDK finder, and `build/output/vendor/vorgio-app/vorgio-php/src` holds Exception, InvoicePdf.php, Resource, Support, Util, VorgioClient.php, WebhookEvent.php, Webhooks.php and no Laravel · widened prefix check run against the real `build/output/src` → no files listed (all plugin imports are `Vorgio\WooCommerce\…` / `…\Vendor\…`), and against planted files → flags `use Psr\Log\…` and `use const Vorgio\Support\X`, passes `use Vorgio\WooCommerce\Gateway` and `use Vorgio\WooCommerce\Vendor\Vorgio\VorgioClient` · Verify (`composer build` + classmap check, 3× true) (logged, tree match 669f27f) · `composer stan` → [OK] No errors · `composer lint` → files [] · `bash -n` and `/bin/bash -n` (3.2) on scope.sh → ok · `plans/sdk-v0.2.0-upgrade.md` staged as `D` · conventions: Non-negotiables (scoped vendor: source changed, not build/output or dist), Framework correctness, Tests & hygiene (no PHP behaviour changed, no Pest test needed), Static analysis · self-critique: `grep -L` vs per-line filter claim holds (mixed file A.php was flagged); Windows separators moot (build runs on macOS/Linux) · walkthrough n/a
+
+### Answers to the pressure-test questions
+1. The build was not re-run (slow, tree match), but the exact `unscoped` pipeline was run against the tree the logged build produced (`build/output/src`, 15 `use Vorgio\WooCommerce\…` imports): it lists nothing, so "Verifying the prefix" passes. The planted negatives prove it is not vacuous.
+2. Yes, provided the commit takes the index as it is: `git status` shows `D  plans/sdk-v0.2.0-upgrade.md` (staged). The plan line "(untracked, plain `rm`)" was wrong; the file was tracked.
+3. Yes: `ls build` → build.sh, output, scope.sh (no vendor-dev); `vendor/bin/pest` exists, and `composer stan`/`lint` ran from the dev vendor.
+
+## Step 2 — approved (2026-12-11)
+
+snagio: ticked

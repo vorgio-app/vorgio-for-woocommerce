@@ -51,7 +51,7 @@ The plugin requires `vorgio-app/vorgio-php: ^0.1` through a `repositories` VCS e
 - **Risks:** the lock update pulling other packages (Guzzle/PSR) to new minors; `get_meta` on the stub returning `''` vs `null`; Pest's filter reset between tests.
 - **Walkthrough:** none
 
-### Step 2 — Scope SDK 0.8 into the build without its Laravel layer and delete the old upgrade plan — ⬜ todo
+### Step 2 — Scope SDK 0.8 into the build without its Laravel layer and delete the old upgrade plan — ✅ done
 
 - **Goal:** `scoper.inc.php` excludes `vendor/vorgio-app/vorgio-php/src/Laravel` (D3) and scopes `Vorgio\Support\…`. The prefix check in `build/scope.sh` also catches an unprefixed `use Vorgio\Support\…` (and any other non-`WooCommerce` `Vorgio\` import). `composer build` produces the ZIP, and the classmap check prints `true`. `plans/sdk-v0.2.0-upgrade.md` is deleted.
 - **Files:** `scoper.inc.php` — `->notPath('Laravel')` on the SDK finder; `build/scope.sh` — widen the `use Vorgio\\(…)` pattern; `plans/sdk-v0.2.0-upgrade.md` — deleted (untracked, plain `rm`)

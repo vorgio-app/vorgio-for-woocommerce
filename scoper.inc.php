@@ -28,10 +28,14 @@ return [
             ->name('*.php')
             ->in('src'),
 
+        // The SDK minus its Laravel integration (`src/Laravel`): the plugin
+        // never loads it, and it references `Illuminate\…` classes that a
+        // WordPress site does not have.
         Finder::create()
             ->files()
             ->ignoreVCS(true)
             ->name('*.php')
+            ->notPath('#^Laravel/#')
             ->in('vendor/vorgio-app/vorgio-php/src'),
 
         Finder::create()
