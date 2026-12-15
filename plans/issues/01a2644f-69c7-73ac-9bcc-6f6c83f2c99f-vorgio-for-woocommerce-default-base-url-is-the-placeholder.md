@@ -56,7 +56,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Risks:** Every resource consumer gets a new key: `Handler.php:104` (template refusal), `CheckoutIntentController`, `RecurringController`, and the SDK's Laravel mirror. Unknown keys must be ignored there. A test-mode invoice opens only in a test-mode session (`ResolveWebTenantFromUrl` uses the session's mode), see the carry-forward. Factories without a team would throw on `->slug`.
 - **Walkthrough:** none
 
-### Step 2 — App docs and SDK changelog name the new invoice url field — ⬜ todo
+### Step 2 — App docs and SDK changelog name the new invoice url field — ✅ done
 
 - **Goal:** The sample invoice payloads in `prezet/content/{en,de}/integrations/payment-provider/03-checkouts-endpoint.md` and `04-webhooks.md` show `url`, with one sentence each saying it opens the invoice in Vorgio for a signed-in team member. `../vorgio-php/CHANGELOG.md` `[Unreleased]` gets a "Server" note under `### Changed`: invoices in API responses and webhook payloads now carry a read-only `url`, additive, no SDK change needed.
 - **Files:** `../vorgio-app/prezet/content/en/integrations/payment-provider/03-checkouts-endpoint.md`, `…/04-webhooks.md`, `../vorgio-app/prezet/content/de/integrations/payment-provider/03-checkouts-endpoint.md`, `…/04-webhooks.md`, `../vorgio-php/CHANGELOG.md`

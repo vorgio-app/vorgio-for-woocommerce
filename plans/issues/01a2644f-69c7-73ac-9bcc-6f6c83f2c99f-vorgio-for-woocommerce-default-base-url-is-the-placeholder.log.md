@@ -142,3 +142,81 @@ Goal met (url built from `$this->team->slug` via web route `invoices.show` — d
 ## Step 1 — approved (2026-12-15)
 
 snagio: ticked
+commit: 290226f
+
+## Step 2 — started (2026-12-15)
+
+base_sha: 290226fc5c8acf861c9671cd11edf02937b5b4ca
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 2 — implemented (2026-12-15)
+
+base_sha: 290226f (plugin repo); sibling bases: ../vorgio-app db16f45 (branch issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f), ../vorgio-php 02feb58. All changes uncommitted, as instructed.
+
+### Changed
+- `../vorgio-app/prezet/content/en/integrations/payment-provider/03-checkouts-endpoint.md` — `"url": "https://vorgio.app/acme-shop/invoices/<id>"` in the `201` response sample, plus one sentence: opens the invoice for a signed-in team member, not for the customer, `string or null`, `null` when the team was deleted.
+- `../vorgio-app/prezet/content/de/integrations/payment-provider/03-checkouts-endpoint.md` — the same in German (formal "Sie").
+- `../vorgio-app/prezet/content/en/integrations/payment-provider/04-webhooks.md` — the payload sample's `invoice` now shows `id` and `url` before the "full InvoiceResource" comment; one sentence for `data.invoice.url` (same link as the checkout response, linked via `#content-response`; `string or null`).
+- `../vorgio-app/prezet/content/de/integrations/payment-provider/04-webhooks.md` — the same in German (the DE page's heading is also `## Response`, so the anchor resolves).
+- `../vorgio-php/CHANGELOG.md` — `[Unreleased]` → `### Changed` → "Server:" note: invoice resource (show, lists, checkout `data.invoice`) and `invoice.*` webhook payloads carry a read-only `url` (`string|null`), team-scoped shape, `null` when the team was deleted, additive, no SDK code change.
+- **Also** (carry-forward from Step 1): `url` is `string|null` — stated in all four doc sentences and in the changelog note.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- debt · S · `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/03-checkouts-endpoint.md` (worked examples, 3× each) — the raw-HTTP examples still post to `https://app.vorgio.example/api/v1/checkouts`; other app docs pages already use `vorgio.app`. Unrelated to this step's goal (the url field) and not in the plugin repo, which the "no placeholder host" acceptance criterion covers.
+
+### Verification
+```
+grep -c '"url"' ../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/0{3-checkouts-endpoint,4-webhooks}.md → en/03:1, en/04:1, de/04:1, de/03:1
+grep -n "url" ../vorgio-php/CHANGELOG.md | head -3 → 13:  payloads carry a read-only `url` (`string|null`): the absolute link to the   (line 13 sits under `## [Unreleased]` / `### Changed`, line 7)
+composer stan → [OK] No errors
+```
+No formatter/linter applies (Markdown only, no PHP touched). No `prezet:index` run, so no sitemap was generated (`git status` in ../vorgio-app lists only the four .md files).
+UI walkthrough: none (docs-only step, `Walkthrough: none`).
+tree: cdd136992a897fd5191c344f1d2f38b80b5cdddd (plugin repo; the step's files live in the sibling repos, see `git diff` there)
+
+### Self-critique
+- Sample host is `https://vorgio.app` per the plan, while the same page's worked examples still use `app.vorgio.example` (carried forward) — a reader sees two hosts on one page until that is cleaned up.
+- The changelog says "the invoice lists" also carry `url`: true because the lists use `InvoiceResource` (D2); I did not name the storno invoice in `invoice.cancelled` explicitly, it is covered by "`invoice.*` webhook payloads".
+- "deleted" in user-facing docs rather than "soft-deleted": a merchant only knows that the team was deleted.
+
+### Pressure-test questions for the reviewer
+1. Does the German prose read naturally and match the English content one-to-one (formal "Sie", "angemeldetes Mitglied Ihres Teams")?
+2. Is the sample URL shape `https://vorgio.app/<team-slug>/invoices/<id>` what `route('invoices.show', …)` (web route, `{current_team}` prefix) produces in production?
+3. Does the `#content-response` anchor resolve on both the EN and DE checkouts pages?
+
+## Step 2 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none (the implementer's `app.vorgio.example` worked-examples line is already carried in the implemented section; not logged again)
+
+### Checked
+Goal: all four pages show `url` in the sample payload plus one sentence each (signed-in team member, not the customer, `string|null`, `null` on deleted team); SDK changelog `[Unreleased]` → `### Changed` → "Server:" note, additive, no SDK change · **Also** line (`string|null`) covered in all five places · Verify grep re-run (fast, docs): en/de 03 and 04 each 1, changelog line 13 under `## [Unreleased]` (line 7) · docs-only diff: static analysis not required (implementer's `composer stan` OK logged, tree MATCH) · claims checked against code: `InvoiceResource.php:26` `'url' => $this->appUrl()`, `appUrl()` returns null when `$this->team === null`, else `route('invoices.show', ['current_team' => slug, 'invoice' => id])`; the unprefixed name is the web route (`routes/web.php:208` inside `Route::prefix('{current_team}')`), the API one is `api.v1.invoices.show`; lists use `InvoiceResource::collection` (`InvoiceController.php:76`, `RecurringController.php:45`) · scope: only the five planned files changed, no sitemap/`prezet:index` output in `../vorgio-app` · walkthrough n/a (`Walkthrough: none`).
+
+### Answers to the pressure-test questions
+1. Yes. DE uses formal "Sie"/"Ihres Teams"/"Ihre Kunden" throughout and mirrors EN sentence for sentence; the DE checkout sentence adds a short causal clause ("denn sie können sich nicht in Ihrem Team anmelden") that is the same as EN's "who cannot sign in to your team". Reads naturally.
+2. Yes. `route('invoices.show', …)` resolves the web route under the `{current_team}` prefix, so it yields `{APP_URL}/<team-slug>/invoices/<uuid>`; with production `APP_URL=https://vorgio.app` that is exactly the sample `https://vorgio.app/acme-shop/invoices/0193f7b0-…`. The sample id matches the invoice id in the same sample.
+3. Yes. Both EN and DE checkouts pages have the heading `## Response` (line 150 in each), and the pages' existing links use the same `#content-<slug>` scheme (e.g. `#content-invoices-your-payment-tool-collects-invoicepaymentmethod` / `#content-rechnungen-die-ihr-zahlungsdienst-einzieht-invoicepaymentmethod`), so `#content-response` resolves on both.
+
+## Step 2 — approved (2026-12-15)
+
+- App commit: `2677e58` (../vorgio-app, branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`); SDK commit: `5c68851` (../vorgio-php, branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`)
+
+## Step 2 — approved (2026-12-15)
+
+snagio: ticked
