@@ -571,3 +571,89 @@ Goal (both triage items) met: dedupe in `dispatch()` after signature check and o
 ## Step 6 — approved (2026-12-15)
 
 snagio: ticked
+commit: 8aedba3
+
+## Step 7 — started (2026-12-15)
+
+base_sha: 2677e58045ddcfd1e3dfa1b297d41f2487453c11
+repo: ../vorgio-app (this step's files live there; plugin HEAD 8aedba3269d46c8c3338f3f237933d65476f11ac)
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+app dirty: none
+
+## Step 7 — implemented (2026-12-15)
+
+base_sha: 2677e58 (../vorgio-app; full sha in "Step 7 — started")
+
+### Changed
+- `../vorgio-app/app/Http/Resources/InvoiceResource.php` — `appUrl()` adds `mode=test` to the route parameters when `$this->mode === Mode::Test`; live invoices keep the bare URL; docblock names the middleware that reads it.
+- `../vorgio-app/app/Http/Middleware/ResolveWebTenantFromUrl.php` — new `switchModeFromQuery()`, called only inside the member branch (URL team found and `belongsToTeam`), before `setMode(SetWebTenant::sessionMode())`: on a GET with a session and a string `mode` that `Mode::tryFrom` accepts, it writes the mode into the session. Class docblock names the cross-site flip risk (visible amber badge, same reach as the topbar switcher).
+- `../vorgio-app/tests/Feature/Mode/ModeFromInvoiceLinkTest.php` (new) — resource url carries `?mode=test` only for test invoices; member in a live session opens a test invoice by its url → 200 and session `test`; non-member gets the same refusal as the bare url (404 — the foreign test invoice is not found under the live mode before `EnsureTeamMembership` runs) and the session stays `live`; `?mode=bogus` → 404, session unchanged; a live invoice's url from a test session leaves the mode `test`; POST with `?mode=test` straight through the middleware sets the team but leaves mode and session `live`.
+- `../vorgio-app/tests/Feature/Api/V1/InvoiceUrlApiTest.php` — `GET /v1/invoices/{id}` with a test-mode token returns `data.url` ending in `?mode=test`.
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/03-checkouts-endpoint.md` — one sentence each: a test-mode invoice's link ends in `?mode=test` and opens Vorgio in test mode (DE formal, "Testmodus" as elsewhere in the docs).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+php artisan test --compact tests/Feature/Api/V1/InvoiceUrlApiTest.php tests/Feature/Mode/ModeFromInvoiceLinkTest.php tests/Feature/Mode/ModeScopeTest.php → {"tool":"pest","result":"passed","tests":18,"passed":18,"assertions":51}
+vendor/bin/pint --dirty --format agent → {"tool":"pint","result":"passed"}
+vendor/bin/phpstan analyse app/Http/Resources/InvoiceResource.php app/Http/Middleware/ResolveWebTenantFromUrl.php --memory-limit=2G --no-progress → {"tool":"phpstan","result":"passed","errors":0}
+php artisan test --compact tests/Feature/Teams/CrossTeamTenantTest.php tests/Feature/Mode/TestModeWebhookRoutingTest.php tests/Feature/Mode/TestModeCheckoutTest.php tests/Feature/Livewire/Invoices/InvoiceDetailTest.php → {"tool":"pest","result":"passed","tests":149,"passed":149,"assertions":527}
+composer stan (plugin, whole project) → [OK] No errors
+```
+Failing first: before the code change, ModeFromInvoiceLinkTest failed 2 (url without `?mode=test`; 404 instead of 200) and the new InvoiceUrlApiTest case failed (url without `?mode=test`); the guard tests (non-member, bogus, live url, POST) passed before and after, as guards should.
+Mutation check: removing `! $request->isMethod('GET') ||` makes "switches the mode on a GET only" fail (5/6 passed); restored.
+Consumer tests added beyond the plan's Verify: CrossTeamTenantTest (the middleware's team/mode binding), TestModeWebhookRoutingTest and TestModeCheckoutTest (test-mode payloads carrying the resource), InvoiceDetailTest (the page the link opens).
+Scribe: not regenerated — field name and type unchanged, the samples are live invoices.
+app_tree: 77555ea4d4de2589b6fd720d82b6f082c6bd2072 (vorgio-app working tree incl. untracked, temp index)
+tree: c969851cf871aceb9976ea4dcb6b29fd2f5e874f
+
+### Self-critique
+- The switch fires on any team-scoped GET with `?mode=…` by a member, not only on the invoice page. Limiting it to `invoices.show` would be narrower but adds a route-name coupling; the reach equals the topbar switcher, so I kept it general as the plan describes.
+- `?mode=live` is honoured too (a valid value), which the resource never emits; harmless and symmetric with the switcher.
+- The query parameter stays in the address bar after the switch (no redirect to strip it). A reload re-applies the same mode; a member who toggles back to live and then reloads that URL is flipped to test again. Considered a redirect, rejected as scope creep for a step that only has to make the link open.
+- HEAD requests do not switch (`isMethod('GET')` is false for HEAD). Intended.
+- Least sure: the non-member refusal is 404, not 403, for a foreign test invoice in a live session; the test pins "same as the bare url" and asserts 404 explicitly, so a later change of that order would surface here.
+
+### Pressure-test questions for the reviewer
+1. Can a non-member, or a member of a different team in the URL, ever get the session flipped? The call sits inside `if ($team !== null && $user->belongsToTeam($team))` — check no other path reaches `switchModeFromQuery`.
+2. Does a POST/PATCH/Livewire update with `?mode=test` stay inert? (Livewire updates are POST to `/livewire/update`, no `{current_team}` param.)
+3. Is the session write early enough that the bound `{invoice}` resolves under the new mode — i.e. does `setMode(SetWebTenant::sessionMode($request))` run after the put, and does `SetWebTenant` later read the same session value?
+
+## Step 7 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `../vorgio-app/app/Http/Resources/InvoiceResource.php:85` — a live invoice's url stays bare, so a member whose session is in test mode gets a 404 from a live order's "View in Vorgio" link (pinned by ModeFromInvoiceLinkTest "leaves the mode alone when a live invoice is opened by its url"); emitting `?mode=live` too would fix it, and the middleware already honours it. The same `?mode=` left in the address bar also re-flips the session on reload after the user toggles back — why not now: decision (the plan says live links stay bare)
+
+### Checked
+Goal: test invoice url carries `?mode=test`, live url bare; middleware writes a valid mode on member GETs only, before `setMode()`; EN/DE docs clause present (DE formal, "Testmodus") · Verify: tree MATCH; ran `php artisan test --compact tests/Feature/Api/V1/InvoiceUrlApiTest.php tests/Feature/Mode/ModeFromInvoiceLinkTest.php tests/Feature/Mode/ModeScopeTest.php` → passed 18/18, 51 assertions; `vendor/bin/pint --dirty --test --format agent` → passed; phpstan on the 2 changed app files → 0 errors; no slow commands · Static analysis: plugin `composer stan` → [OK] No errors (plugin untouched in this step) · conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis (plugin rules n/a; app conventions Pint/Larastan applied) · self-critique: verified. The switch is general across team-scoped GETs, `?mode=live` is honoured, HEAD does not switch, non-member gets 404 as with the bare url. Reach equals the topbar switcher (`resources/views/components/⚡mode-switcher.blade.php` writes `session('mode')` with no role check) · scope: only the step's 6 files · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. No. `switchModeFromQuery` has one caller, inside `if ($team !== null && $user->belongsToTeam($team))` (ResolveWebTenantFromUrl.php:51-54). A guest or a non-member of the URL's slug never reaches it. The test "gives a non-member the same refusal…" asserts 404 and session `live`.
+2. Yes, they stay inert. `! $request->isMethod('GET')` returns early, pinned by "switches the mode on a GET only" (POST through the middleware leaves the session and resolver `live`). Livewire updates go to `/livewire/update` with no `current_team` parameter, so `$slug` is null and the member branch isn't entered at all.
+3. Yes. `session()->put('mode', …)` runs inside the member branch, and `$this->resolver->setMode(SetWebTenant::sessionMode($request))` runs right after on the same request (line 57). `SetWebTenant::sessionMode` reads the same `session('mode')`, so a later `SetWebTenant` run reads the same value. The "opens a test invoice by its url from a live session" test gets 200 with the bound test invoice, which proves the binding resolved under `test`.
+
+## Step 7 — approved (2026-12-15)
+
+- App commit: `811494e` (../vorgio-app, branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`)
+
+## Step 7 — approved (2026-12-15)
+
+snagio: ticked

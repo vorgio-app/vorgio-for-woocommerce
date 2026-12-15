@@ -140,7 +140,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Risks:** events without an id (malformed) keep working, without dedupe. The meta list must not grow without bound.
 - **Walkthrough:** none
 
-### Step 7 — App: a test-mode invoice's url switches the session to test mode — ⬜ todo
+### Step 7 — App: a test-mode invoice's url switches the session to test mode — ✅ done
 
 - **Goal:** Triage item 4, in `../vorgio-app` on branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`.
   - `InvoiceResource::url` gets `?mode=test` for a test-mode invoice (`$this->mode === Mode::Test`); live invoices keep the bare URL.
