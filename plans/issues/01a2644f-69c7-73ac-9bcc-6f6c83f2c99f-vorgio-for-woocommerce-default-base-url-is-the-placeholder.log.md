@@ -1,0 +1,144 @@
+# Work log — 01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder
+
+- **Issue:** `01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`
+
+## Issue snapshot (2026-12-15)
+
+- **Id:** `01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`
+- **Type:** bugfix
+- **Group:** SDKs & Integrations
+- **Status:** open
+- **Title:** vorgio-for-woocommerce: default base URL is the placeholder app.vorgio.example and the "View in Vorgio" link is always empty
+
+## What happens
+In `~/workspace/vorgio-for-woocommerce`:
+1. The gateway setting "Vorgio base URL" defaults to `https://app.vorgio.example` (`src/Gateway.php`, field `api_base_url`) and `src/Support/SdkFactory.php` falls back to the same host. A merchant who leaves the field alone sends every checkout to a host that does not exist. The placeholder is also in the plugin header of `vorgio-for-woocommerce.php` (Plugin URI, Author URI), `composer.json` (`homepage`, `support.docs`, author homepage) and `README.md`.
+2. `CheckoutHandler` stores `$invoice['url']` as order meta `_vorgio_invoice_url`, and `src/Admin/OrderAdmin.php` renders the "View in Vorgio" link from it. `App\Http\Resources\InvoiceResource` has no `url` field, so the meta is never set and the link never shows.
+
+## What should happen
+1. Default and fallback are `https://vorgio.app`; the field description says "Change only for testing against another Vorgio instance."; all other placeholders point to `https://vorgio.app` and `https://vorgio.app/docs/integrations/payment-provider/10-woocommerce`.
+2. The order screen links to the invoice in Vorgio. The app's invoice page is team-scoped (`/{current_team}/invoices/…`, see `php artisan route:list --name=invoices`), and the API response carries no team slug. Decided by the maintainer on 2026-12-11: the app adds a read-only `url` (absolute link to the invoice page) to `InvoiceResource` and to the webhook invoice payload. That is an additive contract change, to be noted in the vorgio-php changelog. The plugin keeps reading `invoice.url`, now from `data.invoice`.
+
+## Environment
+- Repos: `~/workspace/vorgio-for-woocommerce`; for the link also the app (`app/Http/Resources/InvoiceResource.php`) and `~/workspace/vorgio-php/CHANGELOG.md`
+
+## Acceptance criteria
+- [ ] `grep -r "vorgio.example" .` in the plugin repo (outside `vendor`, `dist`, `build/output`) finds only shop placeholders like `your-shop.example`.
+- [ ] Test: `SdkFactory::client()` uses `https://vorgio.app` when the setting is empty.
+- [ ] App: feature tests prove `url` in the invoice resource (`GET /v1/invoices/{id}`, `POST /v1/checkouts`) and in the webhook payload, pointing at the team-scoped invoice page; API reference regenerated; deployed before the plugin release.
+- [ ] Plugin: a test proves `_vorgio_invoice_url` is stored and the "View in Vorgio" link renders in `OrderAdmin`.
+
+## Decision (2026-12-15)
+
+**D1 — App and SDK work in this plan (user, 2026-12-15).** Asked: separate vorgio-app issue vs. all in this plan; the user chose all in this plan. Cost: steps 1–2 commit in `../vorgio-app` / `../vorgio-php`, whose own conventions apply (Pint, Larastan on changed files, Scribe committed whole, `composer test` only by the maintainer, docs in both languages). The app must be deployed before the plugin release; the loop does not deploy.
+
+**D2 — url from the invoice's own team slug via `route('invoices.show')`.** Alternatives: a team-less redirect route `/invoices/{id}` in the app (new route + controller, larger contract change, not what the maintainer decided); building the URL in the plugin (no team slug in the API). `route()` with explicit `current_team` works without a request, so the queued webhook listener gets the same link. Eager-loading `team` in the two collection controllers avoids N+1; `Invoice::$with` would load teams everywhere and was rejected.
+
+**D3 — App docs + SDK changelog as Step 2, not with the last step.** The default "docs ride with the last step" would make the plugin's last step commit in three repos, and Step 1 is at the budget (5 files + generated Scribe). The app docs belong with the app change so they deploy together. That moves docs ahead of plugin behaviour on the ladder — deliberate, per repo.
+
+**D4 — Drop `OrderAdmin::fallbackInvoiceUrl()`.** It builds `<base>/invoices/<id>`, which 404s against the team-scoped route; with the default host now set it would start rendering that broken link on every pre-change order. Alternative "keep fallback but point at /<?>/invoices" is impossible without the slug. Cost: old orders show no link until D5 fills it.
+
+**D5 — Webhook backfills `_vorgio_invoice_url`.** Cheap (payload now carries `url` per Step 1), makes old orders gain the link, and also refreshes a link if the team slug changed. Write only when present and different, so repeated deliveries stay no-ops (idempotency non-negotiable). No note, no status change.
+
+**D6 — Field description wording from the issue; no translation files to update** (`languages/` is empty).
+
+Budget note: Step 3 lists 8 files, but three are one-line URL swaps (header, composer.json, README) and one is a fixture line; one Verify proves them all, so splitting would only add a commit.
+
+## Carry forward (2026-12-15)
+
+- design · S · vorgio-app web routes — a test-mode invoice's `url` opens only in a session switched to test mode (`ResolveWebTenantFromUrl` uses the session mode); a link carrying the mode (e.g. `?mode=test` switching the session) would fix it — not decided by the maintainer, outside this issue.
+- debt · S · plugin settings — shops that saved the gateway form keep `https://app.vorgio.example` in `woocommerce_vorgio_settings`; a one-time upgrade routine could rewrite exactly that value to empty/`https://vorgio.app` — plugin is 0.1.0, unreleased on wordpress.org, likely no such shops; decide before release.
+
+## Mode (2026-12-15)
+
+- **Mode:** auto
+
+## Step 1 — started (2026-12-15)
+
+base_sha: b4f2f6a2447eb5f28a2245a5df25c32d0a5b0069
+repo: ../vorgio-app (this step's files live there; plugin HEAD 2058ccaeed22c3e4d773da96e3554dbc117c0fe8)
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+app dirty: none
+
+## Step 1 — implemented (2026-12-15)
+
+base_sha: b4f2f6a2447eb5f28a2245a5df25c32d0a5b0069
+repo: ../vorgio-app (review with `git -C ../vorgio-app diff b4f2f6a`; nothing changed in the plugin repo except the loop files)
+
+### Changed
+- `../vorgio-app/app/Http/Resources/InvoiceResource.php` — new key `url` (after `number`) from private `appUrl()`: `route('invoices.show', ['current_team' => $this->team->slug, 'invoice' => $this->id])`, absolute, built from the invoice's own `team` relation (never request/resolver); `null` when the team relation is null (soft-deleted team), so a queued webhook for a deleted team does not throw `UrlGenerationException`. `WebhookInvoicePayload::from()` inherits it through `InvoiceResource::make()->resolve()` (no change there).
+- `../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php` — `index()` eager-loads `['team', 'client']` (D2; `client` see Fixed alongside).
+- `../vorgio-app/app/Http/Controllers/Api/V1/RecurringController.php` — `index()` eager-loads `['team', 'client']`.
+- `../vorgio-app/tests/Feature/Api/V1/InvoiceUrlApiTest.php` — new, 6 tests: `url` on `GET /v1/invoices/{id}` (equals `route(...)` and the literal `<app.url>/<slug>/invoices/<id>`), `data.invoice.url` on `POST /v1/checkouts`, `WebhookInvoicePayload::from()` outside a request with the resolver forgotten AND with the resolver set to another team (still the invoice's team slug), `null` after the team is soft-deleted, and equal query counts for 1 vs 3 invoices on `GET /v1/invoices` and on `GET /v1/recurring` (a warm-up request first, so auth queries do not skew the comparison). Seen failing first: 5/5 red with the production change stashed; the two query tests red (7 vs 3) with only the controllers stashed.
+- `../vorgio-app/tests/Feature/Api/V1/InvoicePaymentMethodApiTest.php` — pinned key list gains `url`.
+- `.scribe/`, `public/api-reference/` — regenerated with `APP_URL=https://vorgio.app php artisan scribe:generate`: **no diff**. The API reference documents no invoice response bodies or response fields (only request body params; `grep legal_retention_until .scribe public/api-reference` finds nothing), so there is no invoice example for `url` to appear in. Nothing to commit there.
+
+### Fixed alongside
+- `../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php:70`, `RecurringController.php:39` — pre-existing N+1: `PositionPlaceholderResolver` (`app/Services/PositionPlaceholderResolver.php:82`) reads `$invoice->client->name` for every resource, one `clients` query per listed invoice — eager-load `client` alongside `team` — +2/−1 lines — `InvoiceUrlApiTest` › "lists invoices … without one extra query per invoice" and "lists recurring templates … without one extra query per template" → red (7 vs 3) without, green with.
+
+### Carry forward
+- none (the test-mode-session caveat named in the plan's Risks is the plan's own carry-forward; untouched here)
+
+### Verification
+```
+php artisan test --compact tests/Feature/Api/V1/InvoiceUrlApiTest.php → {"result":"passed","tests":6,"passed":6,"assertions":27}
+php artisan test --compact tests/Feature/Api/V1/InvoicePaymentMethodApiTest.php → {"result":"passed","tests":18,"passed":18,"assertions":110}
+php artisan test --compact tests/Feature/Api/V1/OpenApiDocsTest.php → {"result":"passed","tests":21,"passed":21,"assertions":173}
+php artisan test --compact tests/Feature/Api/ScribeDeterministicExamplesTest.php → {"result":"passed","tests":41,"passed":41,"assertions":53}
+php artisan test --compact tests/Feature/Api/V1/RecurringIndexTest.php → {"result":"passed","tests":7,"passed":7,"assertions":16}
+php artisan test --compact tests/Feature/Api/V1/CheckoutSubscriptionExistsTest.php → {"result":"passed","tests":11,"passed":11,"assertions":58}
+php artisan test --compact tests/Feature/Api/V1/CheckoutsStoreTest.php → {"result":"passed","tests":27,"passed":27,"assertions":169}
+vendor/bin/pint --dirty --format agent → {"tool":"pint","result":"passed"}
+vendor/bin/phpstan analyse app/Http/Resources/InvoiceResource.php app/Http/Controllers/Api/V1/InvoiceController.php app/Http/Controllers/Api/V1/RecurringController.php --memory-limit=2G --no-progress → {"tool":"phpstan","result":"passed","errors":0}
+APP_URL=https://vorgio.app php artisan scribe:generate → All done; git status shows no change under .scribe/ or public/api-reference/
+composer stan (plugin, whole project) → [OK] No errors
+```
+Verify narrowed: the plan's one multi-path test command ran as one command per test file (the app's artisan test runner takes a single path); RecurringIndexTest, CheckoutSubscriptionExistsTest (template-refusal body from `Handler.php:104` vs checkout keys) and CheckoutsStoreTest added as resource consumers. Larastan ran on the three app files only; the app's `phpstan.neon` analyses `app/` only, so test files are out of its scope.
+app_tree: 36f0c26d7ca526da71651abee88a40f6c27e6057 (vorgio-app working tree incl. untracked, temp index)
+tree: 28e36c748951bbd91b31d2914c338909590f6c5c
+
+### Self-critique
+- Considered `$this->team()->withTrashed()` for a soft-deleted team: rejected, the page 404s for a deleted team, so `null` is the honest value. It does make `url` nullable in the contract (string|null); Step 2's docs/changelog should say "null when the team is deleted".
+- `url` is placed after `number` rather than at the end; JSON key order is not part of the contract and the pinned list compares canonically.
+- Least sure: the plan expected a Scribe diff with `url` in invoice examples; there is none because the reference has no invoice response examples. If the reviewer wants `url` visible in the API reference, that needs `@responseField`/`@response` annotations — Step 2 (docs) territory rather than this step.
+- Single-invoice endpoints (`show`, `store`, `update`, checkout) lazy-load `team` once per response: one extra query, not an N+1, so left as is.
+
+### Pressure-test questions for the reviewer
+1. Does `WebhookInvoicePayload::from()` in the real queued listener ever receive an `Invoice` whose `team` relation is already set to a different team (e.g. via `setRelation`)? The test covers resolver-set-to-other-team, not a pre-set relation.
+2. Is a nullable `url` acceptable for the SDK mirror / plugin (Step 4 must treat a missing or null `url` as "no link")?
+3. Does `route('invoices.show', …)` in production queue workers use `APP_URL` (`https://vorgio.app`) rather than a stale request root? (The test asserts the `config('app.url')` prefix.)
+
+## Step 1 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `../vorgio-app/app/Http/Resources/InvoiceResource.php:64-66` — docblock said "queued webhook listener"; the `Broadcast*Webhook` listeners are synchronous (none implements `ShouldQueue`, only `DispatchWebhook` is queued with a prebuilt payload), so it now says "built outside a request (scheduled commands, queue jobs)" — `php artisan test --compact tests/Feature/Api/V1/InvoiceUrlApiTest.php` → 6 passed, 27 assertions; pint passed; Larastan 0 errors
+
+### Fixed alongside
+- none (the implementer's `client` eager-load in `InvoiceController.php:70` / `RecurringController.php:39` checked: +2/−1, pinned by the two query-count tests, no decision needed — within budget)
+
+### Carry forward
+- design · S · `../vorgio-app/app/Http/Resources/InvoiceResource.php:73` — `url` is `null` for a soft-deleted team; docs/changelog must say `string|null` → attached to Step 2
+- design · S · `../vorgio-app/app/Http/Resources/InvoiceResource.php:73` — plugin must treat `url: null` like an absent key (no meta write, no link), with a test each → attached to Step 4
+
+### Checked
+Goal met (url built from `$this->team->slug` via web route `invoices.show` — distinct from `api.v1.invoices.show`, confirmed with `route:list`; collections eager-load `team`) · Verify run myself on tree MATCH: `php artisan test --compact` over InvoiceUrlApiTest, InvoicePaymentMethodApiTest, OpenApiDocsTest, ScribeDeterministicExamplesTest in one call → 86 passed, 363 assertions (multi-path works, the implementer's per-file split was unnecessary) · Pint passed · Larastan on the 3 app files 0 errors · `composer stan` (plugin) [OK] No errors · Scribe "no diff" accepted: the reference carries no invoice response examples (only a hand-written 409 subset in `.scribe/endpoints/05.yaml:855`) · conventions: Non-negotiables (server contract: additive key), Framework, Tests, Static analysis · consumers checked: Handler.php:104, CheckoutController, CheckoutIntentController, RecurringController, InvoiceController — all go through the resource, extra key is additive · self-critique claims verified (null on soft-deleted team, single-invoice endpoints one lazy load, not N+1) · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. No listener path pre-sets a foreign team. The only `setRelation('team', …)` sites (`InvoiceList.php:579`, `ReminderProposals.php:57`, `InvoiceForm.php:484`, `ClientForm.php:273`, `SampleInvoice.php:149`) set the invoice's own/current team on invoices already scoped to it, and none feeds a `Broadcast*Webhook` listener; the listeners pass the event's `Invoice` straight to `WebhookInvoicePayload::from()`.
+2. Yes, nullable is the honest value (the team's pages 404). Steps 2 and 4 now carry it explicitly (attached above).
+3. The `Broadcast*Webhook` listeners run synchronously, so the URL is built in the triggering context: in a web/API request the root is the request host (vorgio.app in production; no `domain()` routing or `forceRootUrl` exists in routes/bootstrap/config), in console (scheduler, queue worker) it is `config('app.url')`. No stale-root risk as long as the app is served only at `https://vorgio.app`.
+
+## Step 1 — approved (2026-12-15)
+
+- App commit: `db16f45` on branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f` in ../vorgio-app (approve commits only the plugin repo)
+
+## Step 1 — approved (2026-12-15)
+
+snagio: ticked
