@@ -76,7 +76,7 @@ function vorgio_test_checkout_order(int $id, string $paymentMethod = Gateway::ID
         address1: 'Main 1',
         postcode: '10115',
         city: 'Berlin',
-        lineItems: [new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0)],
+        lineItems: [new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0, id: 21)],
     );
 }
 
@@ -287,6 +287,25 @@ it('sends the same Idempotency-Key when the hook fires twice for the same order'
         ->and(vorgio_test_idempotency_key($history, 0))->not->toBe('')
         ->and(vorgio_test_idempotency_key($history, 1))->toBe(vorgio_test_idempotency_key($history, 0))
         ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe($firstOperationId);
+});
+
+it('sends a byte-identical body when the hook fires twice for the same order', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created(), vorgio_test_checkout_created()]);
+
+    $order = vorgio_test_checkout_order(514);
+    $handler = new CheckoutHandler();
+    $handler->handle(514, [], $order);
+    $handler->handle(514, [], $order);
+
+    $firstBody = (string) $history[0]['request']->getBody();
+    $positions = json_decode($firstBody, true, flags: JSON_THROW_ON_ERROR)['invoice']['positions'];
+
+    expect($history)->toHaveCount(2)
+        ->and((string) $history[1]['request']->getBody())->toBe($firstBody)
+        ->and($positions[0]['id'])->toBe(Uuid::v5(
+            Uuid::NAMESPACE_VORGIO_OP,
+            $order->get_meta(CheckoutHandler::META_OPERATION_ID).':wc-item:21',
+        ));
 });
 
 it('reuses an operation id already stored on the order', function () {

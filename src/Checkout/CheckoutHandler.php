@@ -61,9 +61,10 @@ final class CheckoutHandler
             return;
         }
 
-        $payload = PayloadBuilder::build($order, SdkFactory::settings());
-
+        // The operation id comes first: the payload's position ids derive from it.
         $operationId = $this->operationIdFor($order);
+
+        $payload = PayloadBuilder::build($order, SdkFactory::settings(), $operationId);
 
         try {
             $response = $client->checkouts()->create($payload, operationId: $operationId);

@@ -52,6 +52,9 @@ class WC_OrderStub
         /** @var array<int, WC_OrderItemStub> */
         private array $feeItems = [],
         private bool $paid = false,
+        private ?\DateTimeImmutable $dateCreated = null,
+        private float $total = 0.0,
+        private float $totalTax = 0.0,
     ) {
         self::$registry[$id] = $this;
     }
@@ -172,6 +175,25 @@ class WC_OrderStub
     }
 
     /**
+     * Like WC_Order::get_date_created(): a date in the site's timezone, or
+     * null for an order that was never saved.
+     */
+    public function get_date_created(): ?\DateTimeImmutable
+    {
+        return $this->dateCreated;
+    }
+
+    public function get_total(): float
+    {
+        return $this->total;
+    }
+
+    public function get_total_tax(): float
+    {
+        return $this->totalTax;
+    }
+
+    /**
      * @return array<int, WC_OrderItemStub>
      */
     public function get_items(string $type = 'line_item'): array
@@ -274,7 +296,13 @@ class WC_OrderItemStub
         private int $quantity = 1,
         private float $subtotal = 0.0,
         private float $total = 0.0,
+        private int $id = 0,
     ) {
+    }
+
+    public function get_id(): int
+    {
+        return $this->id;
     }
 
     public function get_name(): string

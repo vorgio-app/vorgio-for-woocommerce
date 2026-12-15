@@ -17,9 +17,10 @@ final class PayloadBuilder
 {
     /**
      * @param  array<string, mixed>  $settings  Gateway settings array.
+     * @param  string  $operationId  The order's UUIDv7 operation id; the position ids derive from it.
      * @return array<string, mixed>
      */
-    public static function build(WC_Order $order, array $settings): array
+    public static function build(WC_Order $order, array $settings, string $operationId): array
     {
         $billingEmail = (string) $order->get_billing_email();
         $billingFirstName = (string) $order->get_billing_first_name();
@@ -61,7 +62,7 @@ final class PayloadBuilder
             'tax_rate' => (float) ($settings['tax_rate'] ?? 19),
             'due_offset_days' => (int) ($settings['due_offset_days'] ?? 14),
             'subject' => sprintf(__('Order %s', 'vorgio-for-woocommerce'), (string) $order->get_order_number()),
-            'positions' => LineItemMapper::map($order),
+            'positions' => LineItemMapper::map($order, $operationId),
         ];
 
         $send = [

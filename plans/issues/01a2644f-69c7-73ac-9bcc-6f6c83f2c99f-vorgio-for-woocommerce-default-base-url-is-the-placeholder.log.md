@@ -372,3 +372,127 @@ Goal and Also line (url null = absent in CheckoutHandler via `(string) (… ?? '
 ## Step 4 — approved (2026-12-15)
 
 snagio: ticked
+commit: 08fe91b
+
+## Browser test (2026-12-15)
+
+- **Result:** BLOCKED — no Vorgio checkout succeeds against the local app (positions rejected), so the "View in Vorgio" link and the webhook backfill could not be exercised
+- **Guide:** plans/issues/browser-tests/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+- **Base URL / roles:** http://localhost:8080 · admin, guest
+- **AC source:** plan + snapshot 2026-12-15 (TC-1, TC-2, TC-7 derived)
+- **Tested by:** Claude (Playwright MCP)
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | no placeholder host; settings help text | PASS | tooltip reads "Change only for testing against another Vorgio instance."; no `vorgio.example` in the page |
+| TC-2 | plugin header links | PASS | author → `https://vorgio.app/`, Visit plugin site → `https://vorgio.app/docs/integrations/payment-provider/10-woocommerce` |
+| TC-3 | url stored, "View in Vorgio" renders (classic checkout) | BLOCKED | order #15 failed: app requires `invoice.positions.*.id/date/description` and the plugin sends name/mode/amount_cents/quantity (app 56e3d8b, before this issue) |
+| TC-4 | link is team-scoped, opens the invoice | BLOCKED | no invoice, so no link (TC-3) |
+| TC-5 | block checkout | BLOCKED | "There are no payment methods available": the plugin registers no block payment method (`wcBlocksRegistry` empty), a gap from before this issue |
+| TC-6 | webhook payload url / D5 backfill | BLOCKED | needs an invoice linked to an order (TC-3); no webhook registered; covered by unit tests |
+| TC-7 | no link without stored url (D4, negative) | PASS | order #15 panel shows the checkout error, has no link, and the page has no `/invoices/` link |
+
+### Carry forward
+- bug · TC-3, TC-4, TC-6 — checkout against the current app: `POST /v1/checkouts` rejects the plugin's positions (`invoice.positions.*.id`, `.date`, `.description` required by `InvoicePositionData::rules()`, app 56e3d8b). Outside this issue's diff; blocks every real checkout (guide TC-3)
+- improvement · TC-5 — the plugin has no WooCommerce Blocks payment-method integration, so the block checkout (`/checkout/`) offers no payment method. Outside this issue (guide TC-5)
+
+## Triage (2026-12-15)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | bug · `src/Checkout/LineItemMapper.php` — positions lack the required `id`, `date`, `description` (app contract since `be2e8dd`, docs `03-checkouts-endpoint`), so every real checkout fails with 422; it also sends a unit price plus `quantity`, a field the app ignores, so a line with qty 2 would be invoiced once | Browser test (TC-3, TC-4, TC-6) | fix | defect in the checkout this issue's link depends on; default: `amount_cents` = line subtotal, `description` = "<qty>× <name>", `date` = order created date, `id` deterministic per order item (UUIDv5 from the operation id + WC item id) because the app hashes the body for idempotency replay · M |
+| 2 | bug · `src/Webhook/WebhookController.php:139,158` — a repeated `invoice.sent` (trigger paid) or `invoice.paid` (order past trigger) adds a second order note | Step 4 — implemented | fix | idempotency non-negotiable; default: store processed event ids in order meta `_vorgio_webhook_events` (last 20) and skip a known id before any change · S |
+| 3 | debt · `src/Support/SdkFactory.php` — a saved settings form keeps `https://app.vorgio.example` in `api_base_url` | Plan cut scope + Step 3 — implemented | fix | default: treat exactly that stored value as empty (falls back to `https://vorgio.app`), no upgrade routine · S |
+| 4 | design · vorgio-app web routes — a test-mode invoice's `url` opens only in a session already switched to test mode | Plan cut scope | file | separate feature: a mode-switching link in the app's web routing (`ResolveWebTenantFromUrl`), a surface this issue does not touch · M |
+
+Already done / elsewhere: block checkout (TC-5) owned by 01a2644f-69f8-72ed-87f8-d5aea884f97f; app docs worked examples on `app.vorgio.example` owned by 01a2644f-6ac8-721d-a633-db87bf247908.
+Planning signal: the plan drew its frame at the link and never checked that a checkout against the current app succeeds at all, the path the link depends on (no environment existed to try it).
+
+## Decision (2026-12-15)
+
+**Triage answer (user, 2026-12-15): fix everything.** Items 1–3 become Steps 5 and 6 with the defaults in the triage table; item 4 (test-mode link) is fixed here too as Step 7 in vorgio-app instead of being filed: `?mode=test` on the url plus a GET mode switch for team members in `ResolveWebTenantFromUrl`.
+
+## Step 5 — started (2026-12-15)
+
+base_sha: e3016a7f7fd1d52fc862330cb0e37c4fc103a5a7
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+dirty: plans/issues/browser-tests/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 5 — implemented (2026-12-15)
+
+base_sha: e3016a7f7fd1d52fc862330cb0e37c4fc103a5a7
+
+### Changed
+- `src/Checkout/LineItemMapper.php` — positions in the app's shape (`id`, `date`, `mode: fixed`, `description`, `amount_cents`), no `name`/`quantity`; `amount_cents` is the line subtotal (no per-unit rounding); description "<qty>× <name>", shipping/fee/discount/"Order N" labels kept (empty fee name → "Fee"), clipped to the app's 1000 chars; `id` = `Uuid::v5(NAMESPACE_VORGIO_OP, "<operationId>:wc-item:<item id>")`, `:wc-discount`, `:wc-order` for the fallback; `date` = order created date (`Y-m-d`, site tz), or the operation id's snapshot day when the order has none. Takes the operation id as a new argument.
+- `src/Checkout/PayloadBuilder.php` — `build()` takes the operation id and hands it to the mapper; other keys unchanged.
+- `src/Checkout/CheckoutHandler.php` — resolves `operationIdFor()` before building the payload and passes it in.
+- `tests/Unit/LineItemMapperTest.php` — rewritten: app rule-set check for every position, 3 × 10,00 € → 3000, no per-unit drift (3 × 3,33 → 1000), labels/dates, position sum = order net total (2749) with shipping+fee+discount, identical builds, distinct ids across rows/orders, fallback, date fallback.
+- `tests/Unit/PayloadBuilderTest.php` — calls pass an operation id; new test: positions come from the mapper with ids derived from it.
+- `tests/Unit/CheckoutHandlerTest.php` — new test: hook fired twice → request body byte-identical, position id derived from the stored operation id.
+- `tests/Stubs/wc-classes.php` — item stub `id`/`get_id()`; order stub `dateCreated`/`get_date_created()`, `total`/`get_total()`, `totalTax`/`get_total_tax()`.
+
+All new tests failed on the base code (10 ⨯ with `src` stashed), pass now.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- bug · M · `src/Checkout/PayloadBuilder.php:52-61` — invoice total ≠ WC order total when the shop does not calculate tax (or prices include tax): walkthrough order 16 = 39,98 € (WC `calc_taxes=no`, total_tax 0), Vorgio invoice TEST-8 = 39,98 net + 19 % = 47,58 €. The plugin always sends the gateway's `tax_rate` on top of net subtotals. Violates "A wrong invoice is worse than none" — needs a decision (derive tax_rate from the order / refuse orders whose net+tax ≠ total / send 0 % when the shop does not tax).
+- bug · S · checkout flow (source not traced) — walkthrough order 16 ended `processing` with a WC "Payment complete." note right after the plugin's on-hold note, no Vorgio webhook note; expected to stay on-hold until `invoice.sent`. Unrelated to positions — why not now: outside the step, needs a trace.
+
+### Verification
+```
+vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/PayloadBuilderTest.php tests/Unit/CheckoutHandlerTest.php → Tests:    30 passed (147 assertions)
+composer stan → [OK] No errors
+composer lint → "files":[] (clean)
+```
+Classic checkout walkthrough (Playwright, local shop + local app) → order 16 created invoice TEST-8 with one position `{"id":"d509476d-359b-5c1b-93e1-9d6979cd667e","date":"2026-12-15…","mode":"fixed","description":"2× Vorgio test product","amount_cents":3998}` · tree 673dddfe216674a2781338d46d0c0c4cc4017679
+tree: 673dddfe216674a2781338d46d0c0c4cc4017679
+
+### Self-critique
+- Used the SDK's `Vorgio\Util\Uuid::v5` with its `NAMESPACE_VORGIO_OP` instead of `OperationDerivation::positionUuid($index)`: the plan asks for ids from the WC item id, which stay stable if item order changes; the bundled SDK is already scoped (`CheckoutHandler` uses `Uuid::v7`), no new dependency.
+- Order date via `WC_DateTime::format('Y-m-d')` — WC sets the site timezone on the object, so the day is the shop's local day; the stub returns a `DateTimeImmutable` with the same contract.
+- An order whose earlier checkout already went out with the old body under the same operation id now sends a different body; the old body was always a 422 (missing `id`/`date`), which the idempotency middleware should not cache — least sure about that assumption.
+- The mapper does not itself refuse an order whose position sum differs from the order net total; that guard belongs with the tax-rate carry-forward.
+
+### Pressure-test questions for the reviewer
+1. Does `sum(line subtotal) − discount_total + shipping + fees` equal WC's net total for orders with percentage coupons and fractional-cent prices (per-line `round()` vs WC's own rounding)?
+2. Does the app's idempotency middleware cache 422 responses (would a retry of a pre-fix failed order be refused with 409)?
+3. Are ids collision-free between a shipping/fee item and a product item? (All use the WC item id, unique per order.)
+
+#### UI walkthrough — classic checkout (short pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Place order" with "Pay by invoice (Vorgio)", cart 2 × VORGIO-TEST-1 | invoice issued for the cart | first name `WT-5c81e` | order 16 meta `_vorgio_invoice_number` TEST-8, `_vorgio_invoice_url` set, note "Vorgio invoice TEST-8 issued and queued for delivery."; app invoice position "2× Vorgio test product", 3998 cents, UUIDv5 id | `/checkout/order-received/16/?key=…` | pass (positions); see carry forward for tax total and status |
+
+Console: [LOG] JQMIGRATE: Migrate is installed, version 3.6.0 (×3) · [INFO] [WooCommerce] Dependency detection enabled. Warnings will be shown for scripts that access wc.* globals without proper dependencies. — 0 errors, 0 warnings
+
+## Step 5 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `src/Checkout/LineItemMapper.php:84,121` — added the missing `/* translators: … */` comments to the touched `Shipping (%s)` and `Order %s` strings (+2 lines) — `vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/PayloadBuilderTest.php tests/Unit/CheckoutHandlerTest.php` → 30 passed (147 assertions); `composer stan` → [OK] No errors; `composer lint` → "files":[]
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `src/Checkout/LineItemMapper.php:47` — no guard that the position sum equals the order net total (`round((get_total() − get_total_tax())·100)`); per-line `round()` of unrounded WC line subtotals (round-at-subtotal on) or a coupon split can drift by a cent — decision (refuse with an order note vs. add a rounding row); belongs with the tax/total guard of open issue 01a2644f-6a33-72db-969c-1caa9f270858
+
+### Checked
+Goal and every sub-bullet met (shape `id,date,mode,description,amount_cents`, no name/quantity; subtotal as amount; "<qty>× <name>"; order created date; UUIDv5 from op id + WC item id / `wc-discount` / `wc-order`; op id resolved before the payload in CheckoutHandler) · tree MATCH: Verify re-run myself (30 passed, stan OK, lint clean), walkthrough taken from the log (logged, tree match) · static analysis [OK] No errors · conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis · shape checked against `vorgio-app/app/Data/InvoicePositionData.php::rules()` (id uuid, date, mode enum, description max 1000, amount_cents integer, negative allowed with net ≥ 0 guard in `ValidatesInvoicePositions`) · `Vorgio\Util\Uuid::v5`, `NAMESPACE_VORGIO_OP`, `OperationDerivation::snapshotDateString` exist in `vorgio-php/src`, which `scoper.inc.php` bundles whole · id keys `<op>:wc-*` cannot collide with the SDK's `<op>:position:<i>` / `<op>:<purpose>` derivations · PayloadBuilder's other keys unchanged · short-pass walkthrough present in the log and reads as evidence · implementer's two carry-forwards are already known to the orchestrator (tax total, on-hold→processing), not re-logged.
+
+### Answers to the pressure-test questions
+1. For WC's usual storage (line subtotals and discount_total stored at the shop's price decimals) the sum is exact, as the 2749 test shows; `discount_total` is excl. tax, matching the net subtotals. With "round tax at subtotal" on, WC stores unrounded line values and rounds only the order total, so per-line `round()` can differ by ±1 cent. No guard exists — carried forward with the tax/total guard.
+2. No. `vorgio-app/app/Http/Middleware/Idempotency.php:93-107` stores responses only for 2xx; a 422 is not cached, so a retry of a pre-fix failed order with the new body is processed, not refused with 409.
+3. Yes. Products, shipping and fees are all `WC_Order_Item` rows with ids unique per order (one table), discount and fallback use fixed non-numeric keys, and the op id differs per order; the test "gives positions ids that differ between rows and between orders" pins it.
+
+## Step 5 — approved (2026-12-15)
+
+snagio: ticked

@@ -103,3 +103,57 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 | tooltip description | "Change only for testing against another Vorgio instance." | touched (Step 3) |
 | other fields (title, description, token, secret, trigger, status) | unchanged | untouched: `GatewayTest` keys |
 - **Also:** design · S · `../vorgio-app/app/Http/Resources/InvoiceResource.php:69` — the server sends `url: null` (soft-deleted team), not only an absent key: CheckoutHandler/WebhookController must treat null like absent (no meta write, no link), with a test case each
+
+### Step 5 — Plugin: checkout positions carry id, date, description and the line total the app requires — ✅ done
+
+- **Goal:** Triage item 1. `LineItemMapper` sends each position in the app's shape (`InvoicePositionData::rules()`, docs `03-checkouts-endpoint`): `id`, `date`, `mode: fixed`, `description`, `amount_cents`. There is no `name` and no `quantity`.
+  - `amount_cents` is the line subtotal, not a unit price, so quantity 2 is invoiced twice.
+  - `description` reads "<qty>× <name>" for products, and keeps the shipping, fee, discount and "Order N" labels.
+  - `date` is the order's created date (`Y-m-d`).
+  - `id` is a UUIDv5 from the order's operation id plus the WC item id (plus a fixed key for discount and fallback). The same order always yields the same body: the app's idempotency middleware hashes the body, and a retry with new ids would be refused.
+  - The mapper takes the operation id from the caller (`PayloadBuilder` → `CheckoutHandler::operationIdFor()`), so the id exists before the payload.
+  - Tests, failing first:
+    - every position passes the app's rule set (required keys, `uuid`, `date`);
+    - quantity 3 × 10,00 € gives `amount_cents` 3000;
+    - two builds of the same order give identical positions;
+    - the position sum equals the order total for an order with shipping, fee and discount.
+  - `CheckoutHandlerTest` asserts that the request body sent twice for one order is byte-identical.
+- **Files:** `src/Checkout/LineItemMapper.php`, `src/Checkout/PayloadBuilder.php`, `src/Checkout/CheckoutHandler.php` (hand the operation id to the builder), `tests/Unit/LineItemMapperTest.php`, `tests/Unit/PayloadBuilderTest.php`, `tests/Unit/CheckoutHandlerTest.php`
+- **Verify:** `vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/PayloadBuilderTest.php tests/Unit/CheckoutHandlerTest.php && composer stan && composer lint`: green.
+- **Review hardest:** the invoice total must equal the WC order total in integer cents, with the discount as a negative row and no rounding drift from per-unit math ("A wrong invoice is worse than none"). The ids must be stable across retries and must not collide between orders.
+- **Risks:** `PayloadBuilder`'s other keys stay unchanged. A UUIDv5 helper must exist in the bundled `symfony/uid` (check `Uuid::v5`, or write a namespaced sha1 by hand), and the scoped build must still find it.
+- **Walkthrough:** short (classic checkout)
+
+### Step 6 — Plugin: repeated webhooks change nothing, and a stored placeholder base URL falls back to vorgio.app — ⬜ todo
+
+- **Goal:** Triage items 2 and 3.
+  - `WebhookController` records each handled event id in order meta `_vorgio_webhook_events` (the last 20). An event id already recorded returns 200 before any status change, note or meta write.
+  - `SdkFactory::client()` treats a stored `api_base_url` of exactly `https://app.vorgio.example` (trailing slash or not) as empty, so it falls back to `https://vorgio.app`.
+  - Tests, failing first:
+    - a repeated `invoice.sent` with trigger `invoice.paid` adds one note, not two;
+    - a repeated `invoice.paid` on a `processing` order adds one note;
+    - a new event id after a repeated one is still handled;
+    - the stored placeholder resolves to `https://vorgio.app`, and another custom host is kept.
+- **Files:** `src/Webhook/WebhookController.php`, `tests/Unit/WebhookControllerTest.php`, `src/Support/SdkFactory.php`, `tests/Unit/SdkFactoryTest.php`
+- **Verify:** `vendor/bin/pest tests/Unit/WebhookControllerTest.php tests/Unit/SdkFactoryTest.php && composer stan && composer lint`: green.
+- **Review hardest:** the dedupe check runs after signature verification and order resolution, and before any change. The id list is saved in the same `save()` as the change it guards.
+- **Risks:** events without an id (malformed) keep working, without dedupe. The meta list must not grow without bound.
+- **Walkthrough:** none
+
+### Step 7 — App: a test-mode invoice's url switches the session to test mode — ⬜ todo
+
+- **Goal:** Triage item 4, in `../vorgio-app` on branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`.
+  - `InvoiceResource::url` gets `?mode=test` for a test-mode invoice (`$this->mode === Mode::Test`); live invoices keep the bare URL.
+  - `ResolveWebTenantFromUrl` honours a valid `mode` query parameter on a GET by an authenticated team member. It writes the mode into the session before `setMode()`, so the bound invoice resolves in that mode. An invalid value is ignored.
+  - The EN and DE `03-checkouts-endpoint.md` gain one clause each: a test-mode invoice's link opens the app in test mode.
+  - Tests, failing first:
+    - the resource url carries `?mode=test` only for test invoices;
+    - a signed-in member in a live session opens a test invoice via that url and gets 200, and the session is now `test`;
+    - a non-member gets no session change and the same refusal as before;
+    - `?mode=bogus` changes nothing;
+    - a live invoice's url doesn't change the mode.
+- **Files:** `../vorgio-app/app/Http/Resources/InvoiceResource.php`, `../vorgio-app/app/Http/Middleware/ResolveWebTenantFromUrl.php`, `../vorgio-app/tests/Feature/Api/V1/InvoiceUrlApiTest.php`, `../vorgio-app/tests/Feature/Mode/ModeFromInvoiceLinkTest.php` (new), `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/03-checkouts-endpoint.md`
+- **Verify:** `cd ../vorgio-app && php artisan test tests/Feature/Api/V1/InvoiceUrlApiTest.php tests/Feature/Mode/ModeFromInvoiceLinkTest.php tests/Feature/Mode/ModeScopeTest.php && vendor/bin/pint --dirty --format agent && vendor/bin/phpstan analyse app/Http/Resources/InvoiceResource.php app/Http/Middleware/ResolveWebTenantFromUrl.php --memory-limit=2G --no-progress`: green.
+- **Review hardest:** the mode switch is limited to members of the URL's team and to GET. It must not let anyone see a record of another team or mode they could not already reach by the topbar toggle.
+- **Risks:** a cross-site link can flip a member's session into test mode. That is visible (amber badge) and harmless, since it is the same as the toggle, but name it in the docblock. `Scribe` is unchanged, since the field and its type stay the same.
+- **Walkthrough:** none

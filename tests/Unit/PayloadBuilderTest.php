@@ -2,9 +2,13 @@
 
 declare(strict_types=1);
 
+use Vorgio\Util\Uuid;
+use Vorgio\WooCommerce\Checkout\LineItemMapper;
 use Vorgio\WooCommerce\Checkout\PayloadBuilder;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
+
+const VORGIO_TEST_PAYLOAD_OPERATION_ID = '0193f7b0-4e6f-7a81-8b9c-3d4e5f6a7b8c';
 
 it('builds external_id from the WC customer when logged in', function () {
     $order = new WC_OrderStub(
@@ -18,7 +22,7 @@ it('builds external_id from the WC customer when logged in', function () {
         customerId: 42,
     );
 
-    $payload = PayloadBuilder::build($order, ['tax_rate' => '19', 'due_offset_days' => '14']);
+    $payload = PayloadBuilder::build($order, ['tax_rate' => '19', 'due_offset_days' => '14'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
     expect($payload['client']['external_id'])->toBe('wc_customer_42');
 });
@@ -35,7 +39,7 @@ it('falls back to wc_order_<id> for guest checkouts', function () {
         customerId: 0,
     );
 
-    $payload = PayloadBuilder::build($order, []);
+    $payload = PayloadBuilder::build($order, [], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
     expect($payload['client']['external_id'])->toBe('wc_order_201');
 });
@@ -51,7 +55,7 @@ it('uses billing company as primary name and personal name as addition', functio
         city: 'Köln',
     );
 
-    $payload = PayloadBuilder::build($order, []);
+    $payload = PayloadBuilder::build($order, [], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
     expect($payload['client']['name'])->toBe('ACME GmbH')
         ->and($payload['client']['name_addition'])->toBe('Alex Schmidt');
@@ -75,7 +79,7 @@ it('forwards required invoice fields plus checkout metadata', function () {
         'due_offset_days' => '30',
         'email_subject_template' => 'Invoice {order_number}',
         'email_body_template' => 'Hello {customer_name}',
-    ]);
+    ], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
     expect($payload['invoice']['tax_rate'])->toBe(7.0)
         ->and($payload['invoice']['due_offset_days'])->toBe(30)
@@ -93,9 +97,26 @@ it('forwards required invoice fields plus checkout metadata', function () {
 it('honours the configured default language when no order locale is present', function () {
     $order = new WC_OrderStub(id: 204, address1: 'X', postcode: '1', city: 'X');
 
-    $payloadDe = PayloadBuilder::build($order, ['default_language' => 'de']);
-    $payloadEn = PayloadBuilder::build($order, ['default_language' => 'en']);
+    $payloadDe = PayloadBuilder::build($order, ['default_language' => 'de'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
+    $payloadEn = PayloadBuilder::build($order, ['default_language' => 'en'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
     expect($payloadDe['client']['language'])->toBe('de')
         ->and($payloadEn['client']['language'])->toBe('en');
+});
+
+it('fills invoice positions from the mapper with ids derived from the operation id', function () {
+    $order = new WC_OrderStub(
+        id: 205,
+        address1: 'X',
+        postcode: '1',
+        city: 'X',
+        lineItems: [new WC_OrderItemStub(name: 'X', quantity: 2, subtotal: 10.0, total: 10.0, id: 9)],
+    );
+
+    $payload = PayloadBuilder::build($order, [], VORGIO_TEST_PAYLOAD_OPERATION_ID);
+
+    expect($payload['invoice']['positions'])->toBe(LineItemMapper::map($order, VORGIO_TEST_PAYLOAD_OPERATION_ID))
+        ->and($payload['invoice']['positions'][0]['id'])
+        ->toBe(Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, VORGIO_TEST_PAYLOAD_OPERATION_ID.':wc-item:9'))
+        ->and($payload['invoice']['positions'][0]['amount_cents'])->toBe(1000);
 });
