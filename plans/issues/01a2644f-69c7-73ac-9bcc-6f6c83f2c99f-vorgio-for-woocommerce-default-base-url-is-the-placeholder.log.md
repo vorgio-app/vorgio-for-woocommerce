@@ -973,3 +973,7 @@ commit: 011e321
 
 ### Carry forward
 - none
+
+## Full suite (2026-12-15)
+
+- **Result:** GREEN — reported by the user for `composer test` in the plugin and in ../vorgio-app (branch issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f)
