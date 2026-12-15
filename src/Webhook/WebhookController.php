@@ -31,9 +31,26 @@ use WP_REST_Server;
  * status transitions according to the merchant's configured fulfilment
  * trigger. Events for orders that didn't originate from this WC instance
  * (no `metadata.wc_order_id`) are acknowledged but ignored.
+ *
+ * A delivery is handled once: the ids of handled events are recorded on
+ * the order, and an event id already recorded is acknowledged without
+ * touching the order again, so a retried delivery changes nothing.
  */
 final class WebhookController
 {
+    /**
+     * Order meta holding the ids of the webhook events already applied to
+     * the order, as a JSON list, oldest first.
+     */
+    public const META_HANDLED_EVENTS = '_vorgio_webhook_events';
+
+    /**
+     * How many handled event ids an order keeps, so the list stays bounded.
+     * An order sees a handful of events, and a retry follows its original
+     * long before 20 newer ones.
+     */
+    private const HANDLED_EVENTS_KEPT = 20;
+
     public function register(): void
     {
         add_action('rest_api_init', [$this, 'registerRoutes']);
@@ -101,6 +118,16 @@ final class WebhookController
             return;
         }
 
+        if ($this->wasHandled($order, $event)) {
+            Logger::info('Webhook ignored: event already handled.', [
+                'event_id' => $event->id,
+                'event_type' => $event->type,
+                'order_id' => $order->get_id(),
+            ]);
+
+            return;
+        }
+
         $trigger = (string) ($settings['fulfilment_trigger'] ?? Gateway::TRIGGER_INVOICE_SENT);
         $statusAfterTrigger = (string) ($settings['order_status_after_trigger'] ?? 'processing');
 
@@ -127,6 +154,7 @@ final class WebhookController
         string $trigger,
         string $statusAfterTrigger,
     ): void {
+        $this->recordHandled($order, $event);
         $this->storeInvoiceUrl($order, $event);
 
         $invoiceNumber = $this->invoiceNumber($event);
@@ -145,6 +173,7 @@ final class WebhookController
 
     private function onInvoicePaid(WC_Order $order, WebhookEvent $event, string $statusAfterTrigger): void
     {
+        $this->recordHandled($order, $event);
         $this->storeInvoiceUrl($order, $event);
 
         $invoiceNumber = $this->invoiceNumber($event);
@@ -187,6 +216,50 @@ final class WebhookController
         }
 
         $order->update_meta_data(CheckoutHandler::META_INVOICE_URL, $url);
+    }
+
+    /**
+     * Whether the event was already applied to the order. An event without
+     * an id cannot be recognised again and counts as new every time.
+     */
+    private function wasHandled(WC_Order $order, WebhookEvent $event): bool
+    {
+        return $event->id !== '' && in_array($event->id, $this->handledEventIds($order), true);
+    }
+
+    /**
+     * Adds the event id to the order's handled list, keeping the newest
+     * {@see self::HANDLED_EVENTS_KEPT}. Called before the status change, so
+     * the id is persisted by the same save — also by the one
+     * `update_status()` and `payment_complete()` run themselves. The caller
+     * saves the order.
+     */
+    private function recordHandled(WC_Order $order, WebhookEvent $event): void
+    {
+        if ($event->id === '') {
+            return;
+        }
+
+        $ids = $this->handledEventIds($order);
+        $ids[] = $event->id;
+
+        $order->update_meta_data(
+            self::META_HANDLED_EVENTS,
+            (string) wp_json_encode(array_slice($ids, -self::HANDLED_EVENTS_KEPT), JSON_UNESCAPED_SLASHES),
+        );
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function handledEventIds(WC_Order $order): array
+    {
+        $ids = json_decode((string) $order->get_meta(self::META_HANDLED_EVENTS), true);
+        if (! is_array($ids)) {
+            return [];
+        }
+
+        return array_values(array_filter($ids, 'is_string'));
     }
 
     private function resolveOrder(WebhookEvent $event): ?WC_Order

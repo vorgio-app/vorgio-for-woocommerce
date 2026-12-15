@@ -19,6 +19,12 @@ final class SdkFactory
      */
     public const DEFAULT_BASE_URL = 'https://vorgio.app';
 
+    /**
+     * Placeholder host that earlier releases stored as the setting's
+     * default. It never resolved, so a stored copy counts as "left empty".
+     */
+    private const LEGACY_PLACEHOLDER_BASE_URL = 'https://app.vorgio.example';
+
     public static function client(): ?VorgioClient
     {
         /** @var VorgioClient|null $override */
@@ -33,12 +39,26 @@ final class SdkFactory
             return null;
         }
 
-        $baseUrl = trim((string) ($settings['api_base_url'] ?? '')) ?: self::DEFAULT_BASE_URL;
-
         return new VorgioClient(
             token: $token,
-            baseUrl: $baseUrl,
+            baseUrl: self::baseUrl($settings),
         );
+    }
+
+    /**
+     * The configured base URL, or {@see self::DEFAULT_BASE_URL} when the
+     * setting is empty or still holds the legacy placeholder host.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    private static function baseUrl(array $settings): string
+    {
+        $baseUrl = trim((string) ($settings['api_base_url'] ?? ''));
+        if ($baseUrl === '' || rtrim($baseUrl, '/') === self::LEGACY_PLACEHOLDER_BASE_URL) {
+            return self::DEFAULT_BASE_URL;
+        }
+
+        return $baseUrl;
     }
 
     /**

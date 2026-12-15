@@ -37,3 +37,19 @@ it('returns the client injected through the vorgio_wc_sdk_client filter', functi
 
     expect(SdkFactory::client())->toBe($injected);
 });
+
+it('falls back to https://vorgio.app when the stored base url is the old placeholder host', function (string $stored) {
+    vorgio_test_set_settings(['api_token' => 'act_test', 'api_base_url' => $stored]);
+
+    expect(SdkFactory::client()?->baseUrl)->toBe('https://vorgio.app');
+})->with([
+    'without trailing slash' => ['https://app.vorgio.example'],
+    'with trailing slash' => ['https://app.vorgio.example/'],
+    'with surrounding blanks' => [' https://app.vorgio.example/ '],
+]);
+
+it('keeps a custom base url on another host of the placeholder domain', function () {
+    vorgio_test_set_settings(['api_token' => 'act_test', 'api_base_url' => 'https://staging.vorgio.example']);
+
+    expect(SdkFactory::client()?->baseUrl)->toBe('https://staging.vorgio.example');
+});

@@ -124,7 +124,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Risks:** `PayloadBuilder`'s other keys stay unchanged. A UUIDv5 helper must exist in the bundled `symfony/uid` (check `Uuid::v5`, or write a namespaced sha1 by hand), and the scoped build must still find it.
 - **Walkthrough:** short (classic checkout)
 
-### Step 6 — Plugin: repeated webhooks change nothing, and a stored placeholder base URL falls back to vorgio.app — ⬜ todo
+### Step 6 — Plugin: repeated webhooks change nothing, and a stored placeholder base URL falls back to vorgio.app — ✅ done
 
 - **Goal:** Triage items 2 and 3.
   - `WebhookController` records each handled event id in order meta `_vorgio_webhook_events` (the last 20). An event id already recorded returns 200 before any status change, note or meta write.
@@ -157,3 +157,20 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Review hardest:** the mode switch is limited to members of the URL's team and to GET. It must not let anyone see a record of another team or mode they could not already reach by the topbar toggle.
 - **Risks:** a cross-site link can flip a member's session into test mode. That is visible (amber badge) and harmless, since it is the same as the toggle, but name it in the docblock. `Scribe` is unchanged, since the field and its type stay the same.
 - **Walkthrough:** none
+
+### Step 8 — Plugin: a Vorgio order stays unpaid on-hold, because the invoice is issued in process_payment, not before it — ⬜ todo
+
+- **Goal:** Pre-existing defect from the Step 5 walkthrough (user decision 2026-12-15).
+  - **Today:** `CheckoutHandler` runs on `woocommerce_checkout_order_processed` and sets `on-hold` before WooCommerce asks `needs_payment()`. That check is true only for `pending` / `failed`. Core then calls `process_order_without_payment()` → `payment_complete()`, so every Vorgio order is marked paid and goes to `processing` at checkout.
+  - **After:** `Gateway::process_payment()` calls `CheckoutHandler::handle()` for the order (one place, both checkouts), and the hook registration goes. On success: `on-hold`, `success` plus the return URL, and no `payment_complete()`. On failure: the order is `failed` with its note, `failure` plus the customer notice.
+  - The operation-id replay (`_vorgio_operation_id`) still makes a repeated `process_payment` (customer retries) replay instead of creating a second invoice.
+  - Tests, failing first:
+    - `process_payment` on a pending order calls Vorgio once, leaves the order `on-hold`, `is_paid()` false and no paid date;
+    - a failed call returns `failure` with the notice;
+    - a second `process_payment` after a failure replays with the same `Idempotency-Key`;
+    - no `woocommerce_checkout_order_processed` hook is registered.
+- **Files:** `src/Gateway.php`, `src/Checkout/CheckoutHandler.php`, `src/Plugin.php` (registration, if it lives there), `tests/Unit/GatewayTest.php`, `tests/Unit/CheckoutHandlerTest.php`, `tests/Stubs/wc-classes.php` (if `is_paid` / paid date need it)
+- **Verify:** `vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/CheckoutHandlerTest.php && composer stan && composer lint`: green. In the Docker shop, a classic checkout ends `on-hold` with no "Payment complete." note.
+- **Review hardest:** WooCommerce's own `process_checkout` flow, read from the installed WooCommerce (`bin/wp-env.sh wp eval` or the plugin source in the container): with `success` returned for an `on-hold` order, nothing else may call `payment_complete()`. The webhook `invoice.paid` path stays the only place that marks the order paid.
+- **Risks:** the block checkout has no integration yet (owned by 01a2644f-69f8-72ed-87f8-d5aea884f97f), but the Store API also ends in `process_payment`, so this step must not block that issue. `readme.txt` FAQ wording about the order status must still hold.
+- **Walkthrough:** full (classic checkout)

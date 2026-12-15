@@ -327,3 +327,144 @@ it('writes the invoice url and the note only once when a delivery is repeated', 
         ->and($order->get_status())->toBe('processing')
         ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => 'Vorgio confirmed invoice 2026-0314 was sent.']]);
 });
+
+/**
+ * The event ids the order recorded as handled, as persisted at its last save().
+ *
+ * @return array<int, string>
+ */
+function vorgio_test_recorded_event_ids(WC_OrderStub $order): array
+{
+    $stored = vorgio_test_last_saved_meta($order)[WebhookController::META_HANDLED_EVENTS] ?? '';
+    $ids = json_decode($stored, true);
+
+    return is_array($ids) ? $ids : [];
+}
+
+it('adds one note when an invoice.sent delivery is repeated with trigger=invoice.paid', function () {
+    $order = vorgio_test_make_order(320);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 320, 'inv_320', '2026-0320');
+    $controller = new WebhookController();
+    $first = $controller->handle(vorgio_test_webhook_request($payload));
+    $repeat = $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($first->get_status())->toBe(200)
+        ->and($repeat)->toBeInstanceOf(WP_REST_Response::class)
+        ->and($repeat->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio confirmed invoice 2026-0320 was sent.']])
+        ->and($order->get_saved_meta())->toHaveCount(1);
+});
+
+it('adds one note when an invoice.paid delivery is repeated on a processing order', function () {
+    $order = vorgio_test_make_order(321);
+    $order->update_status('processing');
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.paid', 321, 'inv_321', '2026-0321');
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($payload));
+    $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($order->get_status())->toBe('processing')
+        ->and($order->is_paid())->toBeTrue()
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio marked invoice 2026-0321 as paid.']])
+        ->and($order->get_saved_meta())->toHaveCount(1);
+});
+
+it('still handles a new event id after a repeated one', function () {
+    $order = vorgio_test_make_order(322);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $sent = vorgio_test_event_payload('invoice.sent', 322, 'inv_322', '2026-0322');
+    $paid = vorgio_test_event_payload('invoice.paid', 322, 'inv_322', '2026-0322');
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($sent));
+    $controller->handle(vorgio_test_webhook_request($sent));
+    $controller->handle(vorgio_test_webhook_request($paid));
+
+    expect($order->get_status())->toBe('processing')
+        ->and($order->is_paid())->toBeTrue()
+        ->and($order->get_notes())->toBe([
+            ['type' => 'note', 'fn' => 'Vorgio confirmed invoice 2026-0322 was sent.'],
+            ['type' => 'status', 'fn' => 'Vorgio marked invoice 2026-0322 as paid.'],
+        ])
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.sent', 'evt_test_invoice.paid']);
+});
+
+it('persists the handled event id in the same save as the change it guards', function () {
+    $order = vorgio_test_make_order(323);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 323, 'inv_323', '2026-0323')),
+    );
+
+    expect($order->get_saved_meta())->toHaveCount(1)
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.sent']);
+});
+
+it('keeps only the last 20 handled event ids', function () {
+    $order = vorgio_test_make_order(324);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $controller = new WebhookController();
+    foreach (range(1, 21) as $n) {
+        $payload = vorgio_test_event_payload('invoice.sent', 324, 'inv_324', '2026-0324');
+        $payload['id'] = 'evt_'.$n;
+        $controller->handle(vorgio_test_webhook_request($payload));
+    }
+
+    $ids = vorgio_test_recorded_event_ids($order);
+
+    expect($ids)->toHaveCount(20)
+        ->and($ids[0])->toBe('evt_2')
+        ->and($ids[19])->toBe('evt_21')
+        ->and($order->get_notes())->toHaveCount(21);
+});
+
+it('handles events without an id every time, without recording them', function () {
+    $order = vorgio_test_make_order(325);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 325, 'inv_325', '2026-0325');
+    unset($payload['id']);
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($payload));
+    $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($order->get_notes())->toHaveCount(2)
+        ->and($order->get_meta(WebhookController::META_HANDLED_EVENTS))->toBe('');
+});

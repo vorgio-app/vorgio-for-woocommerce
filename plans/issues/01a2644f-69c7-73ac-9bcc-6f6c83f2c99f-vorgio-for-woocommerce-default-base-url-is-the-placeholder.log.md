@@ -496,3 +496,78 @@ Goal and every sub-bullet met (shape `id,date,mode,description,amount_cents`, no
 ## Step 5 — approved (2026-12-15)
 
 snagio: ticked
+commit: 157563b
+
+## Decision (2026-12-15)
+
+**Step 8 added (user, 2026-12-15): fix the paid-at-checkout bug here.** Found in the Step 5 walkthrough (order 16 → processing with "Payment complete."). Cause: on-hold set in `woocommerce_checkout_order_processed`, before WC's `needs_payment()` check, so core calls `payment_complete()`. Chosen: issue the invoice from `Gateway::process_payment()` so the order is `pending` until Vorgio answers; alternative "keep the hook but leave the order pending and set on-hold in process_payment" splits one transition over two places and was not chosen.
+
+## Step 6 — started (2026-12-15)
+
+base_sha: 157563bb95fcb132d239d4a77c37af0696cb38c9
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 6 — implemented (2026-12-15)
+
+base_sha: 157563b
+
+### Changed
+- `src/Webhook/WebhookController.php` — new `META_HANDLED_EVENTS` (`_vorgio_webhook_events`, JSON list, last 20 via `HANDLED_EVENTS_KEPT`). `dispatch()` checks `wasHandled()` after signature verification and order resolution and before any write: an already-recorded id is logged and acknowledged with 200. `onInvoiceSent`/`onInvoicePaid` call `recordHandled()` first, before `update_status()`/`payment_complete()`, so the id goes out with the first save of the change (also the saves WC runs inside those calls). Events without an id are never deduped or recorded.
+- `src/Support/SdkFactory.php` — base URL resolution moved to private `baseUrl()`: empty, or the stored `LEGACY_PLACEHOLDER_BASE_URL` `https://app.vorgio.example` (trailing slash / blanks tolerated), falls back to `DEFAULT_BASE_URL`; any other host is kept.
+- `tests/Unit/WebhookControllerTest.php` — 6 tests (all failing before): repeated `invoice.sent` with trigger `invoice.paid` → one note, one save; repeated `invoice.paid` on a `processing` order → one note; a new event id after a repeat is handled; the id is in the meta of the same save; list capped at 20 (oldest dropped); id-less events handled every time and not recorded.
+- `tests/Unit/SdkFactoryTest.php` — placeholder with/without trailing slash/blanks → `https://vorgio.app` (failing before); another host on the same domain is kept.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/WebhookControllerTest.php tests/Unit/SdkFactoryTest.php → Tests:    30 passed (73 assertions)
+composer stan → [OK] No errors
+composer lint → {"files":[]} (clean)
+```
+tree: f037ff8312a554775624a11c50c304b37c4f7dfe
+
+### Self-critique
+- Stored the id list as a JSON string, not a native array: `WC_OrderStub::get_meta()` is typed `string` and every caller relies on it, and a JSON list is just as bounded. `JSON_UNESCAPED_SLASHES` keeps `wp_unslash` in the meta layer from altering the stored text. An id containing `"` or `\` would be unslashed into invalid JSON; decoding then yields `[]`, so dedupe is lost for that order but nothing breaks. Vorgio ids are `evt_…`/UUIDs.
+- The acceptance criterion `grep -r "vorgio.example"` now also finds `SdkFactory::LEGACY_PLACEHOLDER_BASE_URL` and its tests. That is what this step asks for (recognising a stored placeholder means naming it). The constant is private, documented as legacy and never used as a default. Splitting the literal to dodge the grep would hide it, not remove it.
+- Not handled: two deliveries of the same event racing in parallel requests can both pass `wasHandled()` before either saves. That would need a lock, which is out of scope. Vorgio retries sequentially after a failure.
+- Unhandled event types are not recorded. They change nothing, so recording them would only push real ids out of the 20.
+
+### Pressure-test questions for the reviewer
+1. Does every write path in `onInvoiceSent`/`onInvoicePaid` run after `recordHandled()`, so that in real WooCommerce `update_status()`'s internal save already carries the id? (The stub's `update_status` does not save, so the "same save" test covers only the explicit `save()`.)
+2. Is a duplicate rejected before `storeInvoiceUrl()`, `update_status()`, `add_order_note()` and `payment_complete()`? See the "one save" assertions in the two repeat tests.
+3. Is the placeholder check too narrow (only `https://`, exact host) or too wide (does it catch a real custom host)?
+
+## Step 6 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal (both triage items) met: dedupe in `dispatch()` after signature check and order resolution, before any write; id recorded first in `onInvoiceSent`/`onInvoicePaid`, so it goes out with the change's save; list capped at 20; id-less events pass undeduped · `vendor/bin/pest tests/Unit/WebhookControllerTest.php tests/Unit/SdkFactoryTest.php` → 30 passed (73 assertions) · `composer stan` → [OK] No errors · `composer lint` → files [] · conventions: Non-negotiables (webhook idempotency now covered; "no placeholder hosts": see below), Framework correctness, Tests & hygiene, Static analysis · self-critique: JSON-string meta is bounded and decodes defensively to []; parallel-delivery race accepted (needs a lock, Vorgio retries sequentially, the issue does not ask for it); unhandled types not recorded, which is correct · grep acceptance criterion: `grep -rn vorgio.example` (outside vendor/dist/build/plans) now finds only `SdkFactory::LEGACY_PLACEHOLDER_BASE_URL` (private, never a default, documented as legacy) and its tests. That literal is the recognition constant triage item 3 (user-approved) requires, not a placeholder host the plugin uses. The criterion and Step 3's `! grep` Verify predate that decision and should be read as "no placeholder host used as a default or in docs" · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. Yes. `recordHandled()` is the first statement in both handlers (`src/Webhook/WebhookController.php` onInvoiceSent/onInvoicePaid), before `storeInvoiceUrl()`, `update_status()`, `add_order_note()` and `payment_complete()`. In real WC, `update_status()` and `payment_complete()` call `save()` internally, which persists the pending meta, so the id goes out with the first save of the change. The stub's `update_status` does not save, so the test covers only the explicit `save()`. The code order is what guarantees the real case.
+2. Yes. `wasHandled()` returns from `dispatch()` before the `switch`, so no handler runs. The repeat tests assert `get_saved_meta()` count 1 and a single note.
+3. It is deliberately exact. Only `https://app.vorgio.example` (trailing slash or blanks) was ever written as the default, and `http://` never was. `staging.vorgio.example` is kept (test). It cannot catch a real host.
+
+## Step 6 — approved (2026-12-15)
+
+snagio: ticked
