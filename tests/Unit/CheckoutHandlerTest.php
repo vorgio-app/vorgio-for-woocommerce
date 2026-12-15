@@ -82,13 +82,15 @@ function vorgio_test_checkout_order(int $id, string $paymentMethod = Gateway::ID
 
 /**
  * A `201` checkout response in the API's shape (`data` envelope).
+ *
+ * @param  array<string, mixed>  $invoiceExtra  Extra invoice members, e.g. `url`
  */
-function vorgio_test_checkout_created(): Response
+function vorgio_test_checkout_created(array $invoiceExtra = []): Response
 {
     return new Response(201, ['Content-Type' => 'application/json'], json_encode([
         'data' => [
             'client_id' => '0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e',
-            'invoice' => ['id' => '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b', 'number' => '2026-0042'],
+            'invoice' => ['id' => '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b', 'number' => '2026-0042'] + $invoiceExtra,
             'mail_event_id' => '0193f7b0-3d5e-7f20-9a0b-2c3d4e5f6a7b',
         ],
     ], JSON_THROW_ON_ERROR));
@@ -324,3 +326,33 @@ it('replaces a stored operation id that is not a UUIDv7 instead of failing the c
         ->and(vorgio_test_idempotency_key($history, 0))
         ->toBe((new OperationDerivation($operationId))->idempotencyKey('checkout.create'));
 });
+
+it('stores the invoice url from the response', function () {
+    vorgio_test_mock_sdk([vorgio_test_checkout_created([
+        'url' => 'https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b',
+    ])]);
+
+    $order = vorgio_test_checkout_order(520);
+
+    (new CheckoutHandler())->handle(520, [], $order);
+
+    expect($order->get_meta(CheckoutHandler::META_INVOICE_URL))
+        ->toBe('https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())][CheckoutHandler::META_INVOICE_URL] ?? null)
+        ->toBe('https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b');
+});
+
+it('stores no invoice url when the response has none', function (array $invoiceExtra) {
+    vorgio_test_mock_sdk([vorgio_test_checkout_created($invoiceExtra)]);
+
+    $order = vorgio_test_checkout_order(521);
+
+    (new CheckoutHandler())->handle(521, [], $order);
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->get_meta_writes())->not->toContain(CheckoutHandler::META_INVOICE_URL);
+})->with([
+    'url absent' => [[]],
+    'url null (team deleted)' => [['url' => null]],
+]);

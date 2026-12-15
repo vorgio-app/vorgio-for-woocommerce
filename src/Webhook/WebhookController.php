@@ -127,6 +127,8 @@ final class WebhookController
         string $trigger,
         string $statusAfterTrigger,
     ): void {
+        $this->storeInvoiceUrl($order, $event);
+
         $invoiceNumber = $this->invoiceNumber($event);
         $note = $invoiceNumber !== ''
             ? sprintf(__('Vorgio confirmed invoice %s was sent.', 'vorgio-for-woocommerce'), $invoiceNumber)
@@ -143,6 +145,8 @@ final class WebhookController
 
     private function onInvoicePaid(WC_Order $order, WebhookEvent $event, string $statusAfterTrigger): void
     {
+        $this->storeInvoiceUrl($order, $event);
+
         $invoiceNumber = $this->invoiceNumber($event);
         $note = $invoiceNumber !== ''
             ? sprintf(__('Vorgio marked invoice %s as paid.', 'vorgio-for-woocommerce'), $invoiceNumber)
@@ -161,6 +165,28 @@ final class WebhookController
         }
 
         $order->save();
+    }
+
+    /**
+     * Stores the invoice's `url` on the order so the "View in Vorgio" link
+     * appears also for orders placed before the API sent it at checkout.
+     * Writes only when the event carries a non-empty string that differs
+     * from the stored one: `url` is absent from older payloads and `null`
+     * when the invoice's team is gone, and a repeated delivery changes
+     * nothing. The caller saves the order.
+     */
+    private function storeInvoiceUrl(WC_Order $order, WebhookEvent $event): void
+    {
+        $url = $this->invoiceData($event)['url'] ?? null;
+        if (! is_string($url) || $url === '') {
+            return;
+        }
+
+        if ($url === (string) $order->get_meta(CheckoutHandler::META_INVOICE_URL)) {
+            return;
+        }
+
+        $order->update_meta_data(CheckoutHandler::META_INVOICE_URL, $url);
     }
 
     private function resolveOrder(WebhookEvent $event): ?WC_Order

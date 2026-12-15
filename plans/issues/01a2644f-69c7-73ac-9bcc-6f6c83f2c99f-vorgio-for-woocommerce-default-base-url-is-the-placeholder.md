@@ -75,7 +75,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Risks:** Shops that saved the settings form keep `https://app.vorgio.example` in the stored option, because WC writes defaults on save. That is a migration question, see the carry-forward. The scoped build is unaffected (no dependency change).
 - **Walkthrough:** none
 
-### Step 4 — Plugin: View in Vorgio link comes from invoice.url (checkout and webhook), wrong fallback gone, changelog — ⬜ todo
+### Step 4 — Plugin: View in Vorgio link comes from invoice.url (checkout and webhook), wrong fallback gone, changelog — ✅ done
 
 - **Goal:** `CheckoutHandlerTest` pins that `data.invoice.url` is stored as `_vorgio_invoice_url`, and that a response without `url` stores nothing. `OrderAdmin` drops `fallbackInvoiceUrl()` (D4). A new `tests/Unit/OrderAdminTest.php`, its fallback case seen failing first, renders the panel and covers every row of the inventory below. `WebhookController` stores `data.invoice.url` on `invoice.sent` / `invoice.paid` when it is present and differs (D5). `WebhookControllerTest` covers the backfill, an absent `url` (meta untouched) and a repeated delivery (no second write, no second note). `readme.txt` `== Changelog ==` gets an `= Unreleased =` entry naming the default host and the link.
 - **Files:** `src/Admin/OrderAdmin.php`, `src/Webhook/WebhookController.php`, `tests/Unit/OrderAdminTest.php` (new), `tests/Unit/CheckoutHandlerTest.php`, `tests/Unit/WebhookControllerTest.php`, `readme.txt`

@@ -297,3 +297,78 @@ Goal and every Files entry met (default + D6 description via `SdkFactory::DEFAUL
 ## Step 3 — approved (2026-12-15)
 
 snagio: ticked
+commit: c824b1b
+
+## Step 4 — started (2026-12-15)
+
+base_sha: c824b1be3398ff9939947a0bc40ce3914527ed6c
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 4 — implemented (2026-12-15)
+
+base_sha: c824b1be3398ff9939947a0bc40ce3914527ed6c
+
+### Changed
+- `src/Admin/OrderAdmin.php` — dropped `fallbackInvoiceUrl()` and the `SdkFactory` import (D4); the link comes from `_vorgio_invoice_url` only; class docblock says why
+- `src/Webhook/WebhookController.php` — new `storeInvoiceUrl()`, called first in `onInvoiceSent()` / `onInvoicePaid()` (before their existing `save()`): writes `data.invoice.url` only when it is a non-empty string that differs from the stored meta (D5); no status change, no note
+- `tests/Unit/OrderAdminTest.php` (new) — one case per inventory row: link with `target="_blank" rel="noopener"` + Number line; ID line without link even with `api_base_url` set (seen failing before the fix: "not to contain '<a '"); checkout error; empty state only when number/id/error all empty; another gateway's order renders nothing
+- `tests/Unit/CheckoutHandlerTest.php` — `vorgio_test_checkout_created()` takes extra invoice members; new cases: `url` stored (and persisted at save), dataset `url absent` / `url null (team deleted)` → no `_vorgio_invoice_url` write
+- `tests/Unit/WebhookControllerTest.php` — backfill on `invoice.sent` (trigger=paid: status stays on-hold, exactly the one existing note) and on `invoice.paid`; absent `url` keeps the stored value; `url: null` writes nothing; repeated delivery → one url write, one note
+- `tests/Stubs/wc-classes.php` — stub extended (convention: extend a stub rather than mock): `get_meta_writes()` records update_meta_data keys; `update_status()` records the note only on an actual status change, like `WC_Order::set_status()` (status_transition is only set when from !== to). No other test relied on the old behaviour (grep of `get_notes`/`note_texts`)
+- `readme.txt` — `= Unreleased =` changelog entry (default host, View in Vorgio link incl. backfill via webhooks); FAQ "stored locally" now names the link too
+- **Also** (carry-forward from Step 1, `url: null`): CheckoutHandler already maps null to '' via `(string) ($invoice['url'] ?? '')` → no code change, pinned by the `url null (team deleted)` dataset case; WebhookController guards with `is_string()` → pinned by "treats a null invoice url like an absent one"
+
+### Fixed alongside
+- `readme.txt:42` — FAQ said only invoice ID and number are stored locally; now ID, number and link — +1/−1 lines — doc only, no test
+
+### Carry forward
+- bug · S · `src/Webhook/WebhookController.php:139,158` — a repeated `invoice.sent` with trigger=`invoice.paid`, or a repeated `invoice.paid` on an order already processing/completed, adds a second order note via `add_order_note()` (pre-existing; the `update_status` paths are idempotent in real WC). Fix needs a dedupe design (e.g. stored processed event ids) — decision
+
+### Verification
+```
+vendor/bin/pest tests/Unit/OrderAdminTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php → Tests:    32 passed (115 assertions)
+composer stan → [OK] No errors
+composer lint → exit 0, "files":[]
+```
+tree: bbe0379116898f4b9d6a1b52f6a243ef7be65e37
+
+### Self-critique
+- Considered asserting esc_url escaping in OrderAdminTest; dropped it: the test stub `esc_url` (FILTER_SANITIZE_URL) lets `"` through, so the test would only exercise the stub. The call to `esc_url()` is visible in `render()`.
+- Changing the stub's `update_status()` note semantics is a fidelity fix outside the step's file list; without it "no second note" on a repeated delivery could not be asserted truthfully. Least sure whether the reviewer wants that in this step.
+- No URL scheme check on the webhook `url`: the payload is signature-verified and the value is escaped with `esc_url` on output (which strips `javascript:` in real WP).
+- Changelog mentions both the Step 3 host fix and the link fix, since Step 3 added no readme entry.
+
+### Pressure-test questions for the reviewer
+1. Does the repeated-delivery test prove idempotency, or is it only green because of the stub change? (Without `storeInvoiceUrl`'s differ check the url-write count would be 2.)
+2. Is `WC_Order::update_status()` with an unchanged status really note-free in the WooCommerce version targeted (stub now assumes so)?
+3. Empty state: an order with only an id shows "ID:" and neither link nor empty state — matches the inventory?
+
+## Step 4 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none (the implementer's carry forward on a second `add_order_note()` for a repeated `invoice.sent` with trigger=paid / repeated `invoice.paid` on a processing order is confirmed: pre-existing in `src/Webhook/WebhookController.php`, needs a dedupe design; not logged twice)
+
+### Checked
+Goal and Also line (url null = absent in CheckoutHandler via `(string) (… ?? '')` + `!== ''` guard and in WebhookController via `is_string()`, a test each) · `vendor/bin/pest tests/Unit/OrderAdminTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php` → 32 passed (115 assertions), run myself (tree MATCH) · `composer stan` → [OK] No errors · `composer lint` → exit 0, files [] · Non-negotiables (esc_url + `target="_blank" rel="noopener"`, strings through `__()`, meta via `update_meta_data` + `save()` only, no placeholder host, `/invoices/` fallback gone from src and docs), Framework correctness, Tests & hygiene · scope: `tests/Stubs/wc-classes.php` is outside the Files list but is test-only and follows the "extend a stub" convention; no other test depended on the old note semantics · `Gateway::ID` guard in `render()` pinned by the "another payment method" case · self-critique claims verified · walkthrough n/a (`none`)
+
+### Answers to the pressure-test questions
+1. Both. The url-write count (`toBe([META_INVOICE_URL])`) is proven by `storeInvoiceUrl()`'s differ check alone — the stub records every `update_meta_data()` call, so without the check it would be two. The single note depends on the stub change, which now mirrors real WC (see 2); the test is truthful, not stub-induced.
+2. Yes. `WC_Order::update_status()` → `set_status()` only sets `status_transition` (which carries the note) when `object_read` and `from !== to`; `status_transition()` adds the note only from that array. An unchanged status adds no note.
+3. Yes. `render()`: ID line under `elseif ($invoiceId !== '')`, link only when `$invoiceUrl !== ''`, empty state only when number, id and error are all empty — matches the inventory and is pinned by "shows the invoice id without a link … even with a base url configured" (asserts no `<a ` and no empty state).
+
+## Step 4 — approved (2026-12-15)
+
+snagio: ticked

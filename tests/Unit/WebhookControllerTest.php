@@ -205,3 +205,125 @@ it('rejects a signature header whose v1 values were all made with foreign secret
         ->and($response->get_error_code())->toBe('vorgio_webhook_invalid_signature')
         ->and($order->get_status())->toBe('on-hold');
 });
+
+/**
+ * The keys of `$order`'s meta writes that touched the invoice url.
+ *
+ * @return array<int, string>
+ */
+function vorgio_test_invoice_url_writes(WC_OrderStub $order): array
+{
+    return array_values(array_filter(
+        $order->get_meta_writes(),
+        static fn (string $key): bool => $key === CheckoutHandler::META_INVOICE_URL,
+    ));
+}
+
+/**
+ * The order's meta as it stood at its last save(), so a test sees what was persisted.
+ *
+ * @return array<string, string>
+ */
+function vorgio_test_last_saved_meta(WC_OrderStub $order): array
+{
+    $saved = $order->get_saved_meta();
+
+    return $saved === [] ? [] : $saved[array_key_last($saved)];
+}
+
+it('backfills the invoice url on invoice.sent without an extra status change or note', function () {
+    $order = vorgio_test_make_order(310);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 310, 'inv_310', '2026-0310')),
+    );
+
+    expect($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('https://vorgio.app/acme/invoices/inv_310')
+        ->and(vorgio_test_last_saved_meta($order)[CheckoutHandler::META_INVOICE_URL] ?? null)
+        ->toBe('https://vorgio.app/acme/invoices/inv_310')
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio confirmed invoice 2026-0310 was sent.']]);
+});
+
+it('backfills the invoice url on invoice.paid', function () {
+    $order = vorgio_test_make_order(311);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.paid', 311, 'inv_311', '2026-0311')),
+    );
+
+    expect($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('https://vorgio.app/acme/invoices/inv_311')
+        ->and(vorgio_test_last_saved_meta($order)[CheckoutHandler::META_INVOICE_URL] ?? null)
+        ->toBe('https://vorgio.app/acme/invoices/inv_311')
+        ->and($order->get_status())->toBe('processing')
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => 'Vorgio marked invoice 2026-0311 as paid.']]);
+});
+
+it('leaves the stored invoice url untouched when the event carries no url', function () {
+    $order = vorgio_test_make_order(312);
+    $order->update_meta_data(CheckoutHandler::META_INVOICE_URL, 'https://vorgio.app/acme/invoices/inv_312');
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 312, 'inv_312', '2026-0312');
+    unset($payload['data']['invoice']['url']);
+    (new WebhookController())->handle(vorgio_test_webhook_request($payload));
+
+    expect($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('https://vorgio.app/acme/invoices/inv_312')
+        ->and(vorgio_test_invoice_url_writes($order))->toHaveCount(1)
+        ->and($order->get_status())->toBe('processing');
+});
+
+it('treats a null invoice url like an absent one', function () {
+    $order = vorgio_test_make_order(313);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 313, 'inv_313', '2026-0313');
+    $payload['data']['invoice']['url'] = null;
+    (new WebhookController())->handle(vorgio_test_webhook_request($payload));
+
+    expect(vorgio_test_invoice_url_writes($order))->toBe([])
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('')
+        ->and($order->get_status())->toBe('processing');
+});
+
+it('writes the invoice url and the note only once when a delivery is repeated', function () {
+    $order = vorgio_test_make_order(314);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 314, 'inv_314', '2026-0314');
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($payload));
+    $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect(vorgio_test_invoice_url_writes($order))->toBe([CheckoutHandler::META_INVOICE_URL])
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('https://vorgio.app/acme/invoices/inv_314')
+        ->and($order->get_status())->toBe('processing')
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => 'Vorgio confirmed invoice 2026-0314 was sent.']]);
+});

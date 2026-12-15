@@ -25,6 +25,9 @@ class WC_OrderStub
     /** @var array<int, array<string, string>> Meta as it stood at each save(), oldest first. */
     private array $savedMeta = [];
 
+    /** @var array<int, string> Keys passed to update_meta_data(), oldest first. */
+    private array $metaWrites = [];
+
     public function __construct(
         private int $id = 1,
         private string $paymentMethod = '',
@@ -189,6 +192,15 @@ class WC_OrderStub
     public function update_meta_data(string $key, $value): void
     {
         $this->meta[$key] = (string) $value;
+        $this->metaWrites[] = $key;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function get_meta_writes(): array
+    {
+        return $this->metaWrites;
     }
 
     public function delete_meta_data(string $key): void
@@ -196,10 +208,15 @@ class WC_OrderStub
         unset($this->meta[$key]);
     }
 
+    /**
+     * Like WC_Order::update_status(): the note is recorded with the status
+     * transition, so setting the status the order already has adds no note.
+     */
     public function update_status(string $status, string $note = ''): void
     {
+        $changed = $status !== $this->status;
         $this->status = $status;
-        if ($note !== '') {
+        if ($changed && $note !== '') {
             $this->notes[] = ['type' => 'status', 'fn' => $note];
         }
     }

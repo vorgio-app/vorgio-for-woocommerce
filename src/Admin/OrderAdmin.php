@@ -6,13 +6,15 @@ namespace Vorgio\WooCommerce\Admin;
 
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Gateway;
-use Vorgio\WooCommerce\Support\SdkFactory;
 use WC_Order;
 
 /**
  * Surfaces the Vorgio invoice number + a "View in Vorgio" link on the
  * WC order edit screen so merchants can jump straight to the invoice
- * record.
+ * record. The link is the invoice's `url` as the Vorgio API sent it
+ * (stored at checkout or by a webhook); without one, the panel shows the
+ * number or id and no link — the app's invoice page is team-scoped, so
+ * it cannot be built from the id alone.
  *
  * Compatible with both legacy post-table orders and HPOS — uses the
  * `woocommerce_admin_order_data_after_billing_address` action which is
@@ -36,10 +38,6 @@ final class OrderAdmin
         $invoiceUrl = (string) $order->get_meta(CheckoutHandler::META_INVOICE_URL, true);
         $error = (string) $order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR, true);
 
-        if ($invoiceUrl === '' && $invoiceId !== '') {
-            $invoiceUrl = $this->fallbackInvoiceUrl($invoiceId);
-        }
-
         echo '<div class="vorgio-order-meta" style="margin-top: 1em; padding-top: 0.5em; border-top: 1px solid #ddd;">';
         echo '<h4 style="margin: 0 0 0.5em;">'.esc_html__('Vorgio invoice', 'vorgio-for-woocommerce').'</h4>';
 
@@ -60,16 +58,5 @@ final class OrderAdmin
         }
 
         echo '</div>';
-    }
-
-    private function fallbackInvoiceUrl(string $invoiceId): string
-    {
-        $settings = SdkFactory::settings();
-        $baseUrl = trim((string) ($settings['api_base_url'] ?? ''));
-        if ($baseUrl === '') {
-            return '';
-        }
-
-        return rtrim($baseUrl, '/').'/invoices/'.rawurlencode($invoiceId);
     }
 }

@@ -39,13 +39,18 @@ In your Vorgio team settings, create an API token using the **Payment-provider i
 
 = Does the plugin store sensitive customer data? =
 
-Customer name, address, and email are forwarded to Vorgio so the invoice can be issued. Nothing is stored locally beyond the Vorgio invoice ID and number, which are saved as WooCommerce order meta.
+Customer name, address, and email are forwarded to Vorgio so the invoice can be issued. Nothing is stored locally beyond the Vorgio invoice ID, number and link, which are saved as WooCommerce order meta.
 
 = What happens if Vorgio is unreachable at checkout? =
 
 The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. No invoice number is consumed.
 
 == Changelog ==
+
+= Unreleased =
+
+* Fix: the Vorgio base URL now defaults to `https://vorgio.app`; an empty setting falls back to it as well. Earlier versions defaulted to a placeholder host that does not exist.
+* Fix: the "View in Vorgio" link on the order screen now opens the invoice in Vorgio. It uses the invoice link Vorgio sends at checkout and with the `invoice.sent` / `invoice.paid` webhooks, so existing orders get it with their next webhook. Orders without such a link show the invoice number and no link.
 
 = 0.1.0 =
 
