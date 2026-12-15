@@ -30,8 +30,13 @@ use WC_Order_Item_Shipping;
  * The same order and operation id always yield the same positions: the
  * app's idempotency middleware hashes the request body, so a retry with
  * fresh ids or a drifted date would be refused instead of replayed. Ids are
- * UUIDv5 over the operation id plus the WC item id; the date is the order's
- * created date.
+ * UUIDv5 over the operation id plus a key that survives WooCommerce
+ * recreating the items of an unchanged cart on a checkout retry
+ * (`woocommerce_resume_order` deletes them and saves new ones with new item
+ * ids): `product:<product id>:<variation id>:<n>`, `shipping:<method id>:<n>`
+ * and `fee:<n>`, where `n` counts the lines with that same prefix in order
+ * (from 1). A line whose product was deleted keys as product `0`, numbered
+ * among the other such lines. The date is the order's created date.
  */
 final class LineItemMapper
 {
@@ -46,6 +51,8 @@ final class LineItemMapper
     {
         $date = self::positionDate($order, $operationId);
         $positions = [];
+        /** @var array<string, int> $occurrences Lines seen so far per key prefix. */
+        $occurrences = [];
 
         foreach ($order->get_items() as $item) {
             if (! $item instanceof WC_Order_Item_Product) {
@@ -55,7 +62,10 @@ final class LineItemMapper
             $name = (string) $item->get_name();
             $positions[] = self::position(
                 $operationId,
-                'wc-item:'.(int) $item->get_id(),
+                self::occurrenceKey(
+                    $occurrences,
+                    'product:'.(int) $item->get_product_id().':'.(int) $item->get_variation_id(),
+                ),
                 $date,
                 sprintf(
                     /* translators: 1: quantity, 2: product name */
@@ -79,7 +89,7 @@ final class LineItemMapper
 
             $positions[] = self::position(
                 $operationId,
-                'wc-item:'.(int) $shipping->get_id(),
+                self::occurrenceKey($occurrences, 'shipping:'.(string) $shipping->get_method_id()),
                 $date,
                 /* translators: %s: shipping method name */
                 sprintf(__('Shipping (%s)', 'vorgio-for-woocommerce'), (string) $shipping->get_name()),
@@ -95,7 +105,7 @@ final class LineItemMapper
             $name = (string) $fee->get_name();
             $positions[] = self::position(
                 $operationId,
-                'wc-item:'.(int) $fee->get_id(),
+                self::occurrenceKey($occurrences, 'fee'),
                 $date,
                 $name !== '' ? $name : __('Fee', 'vorgio-for-woocommerce'),
                 self::moneyToCents((float) $fee->get_total()),
@@ -139,6 +149,19 @@ final class LineItemMapper
             'description' => mb_substr($description, 0, self::DESCRIPTION_MAX_LENGTH),
             'amount_cents' => $amountCents,
         ];
+    }
+
+    /**
+     * `<prefix>:<n>`, `n` being how often the prefix has come up so far,
+     * counting this call (from 1).
+     *
+     * @param  array<string, int>  $occurrences
+     */
+    private static function occurrenceKey(array &$occurrences, string $prefix): string
+    {
+        $occurrences[$prefix] = ($occurrences[$prefix] ?? 0) + 1;
+
+        return $prefix.':'.$occurrences[$prefix];
     }
 
     /**

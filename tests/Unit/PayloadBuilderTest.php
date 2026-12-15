@@ -110,13 +110,13 @@ it('fills invoice positions from the mapper with ids derived from the operation 
         address1: 'X',
         postcode: '1',
         city: 'X',
-        lineItems: [new WC_OrderItemStub(name: 'X', quantity: 2, subtotal: 10.0, total: 10.0, id: 9)],
+        lineItems: [new WC_OrderItemStub(name: 'X', quantity: 2, subtotal: 10.0, total: 10.0, id: 9, productId: 90)],
     );
 
     $payload = PayloadBuilder::build($order, [], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
     expect($payload['invoice']['positions'])->toBe(LineItemMapper::map($order, VORGIO_TEST_PAYLOAD_OPERATION_ID))
         ->and($payload['invoice']['positions'][0]['id'])
-        ->toBe(Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, VORGIO_TEST_PAYLOAD_OPERATION_ID.':wc-item:9'))
+        ->toBe(Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, VORGIO_TEST_PAYLOAD_OPERATION_ID.':product:90:0:1'))
         ->and($payload['invoice']['positions'][0]['amount_cents'])->toBe(1000);
 });

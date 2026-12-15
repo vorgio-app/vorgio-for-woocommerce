@@ -174,3 +174,35 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Review hardest:** WooCommerce's own `process_checkout` flow, read from the installed WooCommerce (`bin/wp-env.sh wp eval` or the plugin source in the container): with `success` returned for an `on-hold` order, nothing else may call `payment_complete()`. The webhook `invoice.paid` path stays the only place that marks the order paid.
 - **Risks:** the block checkout has no integration yet (owned by 01a2644f-69f8-72ed-87f8-d5aea884f97f), but the Store API also ends in `process_payment`, so this step must not block that issue. `readme.txt` FAQ wording about the order status must still hold.
 - **Walkthrough:** full (classic checkout)
+
+### Step 9 — Plugin: position ids stay the same when WooCommerce recreates the line items on a retry — ✅ done
+
+- **Goal:** A defect in Step 5's ids (user decision 2026-12-15, found in Step 8's review).
+  - **Today:** `LineItemMapper` derives each position id from the WC line-item id (`wc-item:<id>`). On a checkout retry, WooCommerce resumes the order and recreates its items (`woocommerce_resume_order` → `remove_order_items()`), so the ids change. A retry after an attempt that did reach Vorgio (a timeout, or a 5xx after save) would send a different body under the same `Idempotency-Key`.
+  - **After:** ids derive from the operation id plus a stable per-order key:
+    - products: `product:<product id>:<variation id>:<n>`, with `n` the occurrence of that product/variation within the order;
+    - shipping: `shipping:<method id>:<n>`;
+    - fees: `fee:<n>`;
+    - the existing fixed keys for discount and fallback stay.
+  - Tests, failing first:
+    - an order whose items are removed and re-added with new item ids (same cart) yields byte-identical positions;
+    - two lines of the same product with different variations get different ids;
+    - the same product on two lines gets distinct ids.
+- **Files:** `src/Checkout/LineItemMapper.php`, `tests/Unit/LineItemMapperTest.php`, `tests/Unit/CheckoutHandlerTest.php`, `tests/Stubs/wc-classes.php` (product/variation id on the item stub, if missing)
+- **Verify:** `vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/CheckoutHandlerTest.php && composer stan && composer lint`: green.
+- **Review hardest:** stability must not depend on the item ids or on WooCommerce's iteration order beyond what a recreated cart keeps. A different cart must yield a different body, and the app then refuses it, which is correct. Look at how `CheckoutHandler` reports the app's 409 idempotency conflict to the customer.
+- **Risks:** a product deleted between attempts (product id 0). Positions without a product fall back to the occurrence index.
+- **Walkthrough:** short (classic checkout)
+
+### Step 10 — App: a live invoice's url opens the app in live mode — ⬜ todo
+
+- **Goal:** Found in Step 7's review (user decision 2026-12-15). `InvoiceResource::url` adds `?mode=live` for live invoices too, so a member whose session is in test mode no longer gets a 404 from a live order's link. `ResolveWebTenantFromUrl` already accepts `live`.
+  - Tests:
+    - a live invoice's `url` ends in `?mode=live`;
+    - a member in a test session opens it, gets 200, and the session is now `live`.
+  - The EN and DE `03-checkouts-endpoint.md` sentences say "opens the app in the invoice's mode", and the samples in `03` and `04` show `?mode=live`.
+- **Files:** `../vorgio-app/app/Http/Resources/InvoiceResource.php`, `../vorgio-app/tests/Feature/Mode/ModeFromInvoiceLinkTest.php`, `../vorgio-app/tests/Feature/Api/V1/InvoiceUrlApiTest.php`, `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/03-checkouts-endpoint.md`, `…/04-webhooks.md`
+- **Verify:** `cd ../vorgio-app && php artisan test tests/Feature/Mode/ModeFromInvoiceLinkTest.php tests/Feature/Api/V1/InvoiceUrlApiTest.php && vendor/bin/pint --dirty --format agent && vendor/bin/phpstan analyse app/Http/Resources/InvoiceResource.php --memory-limit=2G --no-progress`: green.
+- **Review hardest:** every test or fixture that pins the bare live url (search for `invoices.show` / `/invoices/` in the API tests) is updated, not left asserting the old shape.
+- **Risks:** the plugin stores whatever `url` says, so nothing changes there.
+- **Walkthrough:** none

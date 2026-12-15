@@ -40,8 +40,8 @@ function vorgio_test_full_order(int $id = 110): WC_OrderStub
     return new WC_OrderStub(
         id: $id,
         discount: 5.00,
-        lineItems: [new WC_OrderItemStub(name: 'Mug', quantity: 2, subtotal: 25.00, total: 20.00, id: 11)],
-        shippingItems: [new WC_ShippingItemStub(name: 'DHL', total: 4.99, id: 12)],
+        lineItems: [new WC_OrderItemStub(name: 'Mug', quantity: 2, subtotal: 25.00, total: 20.00, id: 11, productId: 31)],
+        shippingItems: [new WC_ShippingItemStub(name: 'DHL', total: 4.99, id: 12, methodId: 'flat_rate')],
         feeItems: [new WC_FeeItemStub(name: 'Gift wrap', total: 2.50, id: 13)],
         dateCreated: new DateTimeImmutable('2026-12-14 23:30:00', new DateTimeZone('Europe/Berlin')),
         total: 32.71,
@@ -52,7 +52,7 @@ function vorgio_test_full_order(int $id = 110): WC_OrderStub
 it('maps a product line to the app position shape with the line subtotal as amount', function () {
     $order = new WC_OrderStub(
         id: 100,
-        lineItems: [new WC_OrderItemStub(name: 'T-Shirt', quantity: 3, subtotal: 30.00, total: 30.00, id: 7)],
+        lineItems: [new WC_OrderItemStub(name: 'T-Shirt', quantity: 3, subtotal: 30.00, total: 30.00, id: 7, productId: 70)],
         dateCreated: new DateTimeImmutable('2026-12-14 10:00:00'),
     );
 
@@ -60,7 +60,7 @@ it('maps a product line to the app position shape with the line subtotal as amou
 
     expect($positions)->toHaveCount(1)
         ->and($positions[0])->toBe([
-            'id' => Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, VORGIO_TEST_OPERATION_ID.':wc-item:7'),
+            'id' => Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, VORGIO_TEST_OPERATION_ID.':product:70:0:1'),
             'date' => '2026-12-14',
             'mode' => 'fixed',
             'description' => '3× T-Shirt',
@@ -148,4 +148,58 @@ it('dates positions with the operation id day when the order has no created date
 
     expect(LineItemMapper::map($order, VORGIO_TEST_OPERATION_ID)[0]['date'])
         ->toBe((new OperationDerivation(VORGIO_TEST_OPERATION_ID))->snapshotDateString());
+});
+
+it('keeps every position id when WooCommerce recreates the items of the same cart with new item ids', function () {
+    $order = vorgio_test_full_order();
+    $before = LineItemMapper::map($order, VORGIO_TEST_OPERATION_ID);
+
+    $order->remove_order_items();
+    $order->add_item(new WC_OrderItemStub(name: 'Mug', quantity: 2, subtotal: 25.00, total: 20.00, id: 911, productId: 31));
+    $order->add_item(new WC_ShippingItemStub(name: 'DHL', total: 4.99, id: 912, methodId: 'flat_rate'));
+    $order->add_item(new WC_FeeItemStub(name: 'Gift wrap', total: 2.50, id: 913));
+
+    expect(json_encode(LineItemMapper::map($order, VORGIO_TEST_OPERATION_ID), JSON_THROW_ON_ERROR))
+        ->toBe(json_encode($before, JSON_THROW_ON_ERROR));
+});
+
+it('derives ids from product, variation, shipping method and occurrence, not from item ids', function () {
+    $order = new WC_OrderStub(
+        id: 107,
+        lineItems: [
+            new WC_OrderItemStub(name: 'Shirt S', quantity: 1, subtotal: 10.00, id: 1, productId: 5, variationId: 51),
+            new WC_OrderItemStub(name: 'Shirt M', quantity: 1, subtotal: 10.00, id: 2, productId: 5, variationId: 52),
+            new WC_OrderItemStub(name: 'Mug', quantity: 1, subtotal: 8.00, id: 3, productId: 6),
+            new WC_OrderItemStub(name: 'Mug', quantity: 2, subtotal: 16.00, id: 4, productId: 6),
+            new WC_OrderItemStub(name: 'Deleted product', quantity: 1, subtotal: 3.00, id: 5),
+        ],
+        shippingItems: [
+            new WC_ShippingItemStub(name: 'DHL', total: 4.99, id: 6, methodId: 'flat_rate'),
+            new WC_ShippingItemStub(name: 'DHL Express', total: 9.99, id: 7, methodId: 'flat_rate'),
+        ],
+        feeItems: [
+            new WC_FeeItemStub(name: 'Gift wrap', total: 2.50, id: 8),
+            new WC_FeeItemStub(name: 'Gift wrap', total: 2.50, id: 9),
+        ],
+    );
+
+    $expected = array_map(
+        static fn (string $key): string => Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, VORGIO_TEST_OPERATION_ID.':'.$key),
+        [
+            'product:5:51:1',
+            'product:5:52:1',
+            'product:6:0:1',
+            'product:6:0:2',
+            'product:0:0:1',
+            'shipping:flat_rate:1',
+            'shipping:flat_rate:2',
+            'fee:1',
+            'fee:2',
+        ],
+    );
+
+    $ids = array_column(LineItemMapper::map($order, VORGIO_TEST_OPERATION_ID), 'id');
+
+    expect($ids)->toBe($expected)
+        ->and(array_unique($ids))->toHaveCount(9);
 });

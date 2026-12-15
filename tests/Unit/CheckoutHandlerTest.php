@@ -7,6 +7,7 @@ use Psr\Http\Message\RequestInterface;
 use Vorgio\Support\OperationDerivation;
 use Vorgio\Util\Uuid;
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
+use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
 
 it('stores the invoice from the data envelope and moves the order to on-hold', function () {
     $history = vorgio_test_mock_sdk([
@@ -201,8 +202,25 @@ it('sends a byte-identical body when the same order is processed twice', functio
         ->and((string) $history[1]['request']->getBody())->toBe($firstBody)
         ->and($positions[0]['id'])->toBe(Uuid::v5(
             Uuid::NAMESPACE_VORGIO_OP,
-            $order->get_meta(CheckoutHandler::META_OPERATION_ID).':wc-item:21',
+            $order->get_meta(CheckoutHandler::META_OPERATION_ID).':product:0:0:1',
         ));
+});
+
+it('sends a byte-identical body on a retry after WooCommerce recreated the line items', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created(), vorgio_test_checkout_created()]);
+
+    $order = vorgio_test_checkout_order(515);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+
+    // `woocommerce_resume_order`: the same cart, saved again under new item ids.
+    $order->remove_order_items();
+    $order->add_item(new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0, id: 821));
+    $handler->handle($order);
+
+    expect($history)->toHaveCount(2)
+        ->and((string) $history[1]['request']->getBody())->toBe((string) $history[0]['request']->getBody())
+        ->and(vorgio_test_idempotency_key($history, 1))->toBe(vorgio_test_idempotency_key($history, 0));
 });
 
 it('reuses an operation id already stored on the order', function () {

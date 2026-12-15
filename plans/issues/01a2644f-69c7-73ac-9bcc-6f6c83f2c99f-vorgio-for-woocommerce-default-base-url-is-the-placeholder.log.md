@@ -751,3 +751,113 @@ Divergence: the failed attempt sent the "Failed order" admin mail twice (two "fa
 ## Step 8 — approved (2026-12-15)
 
 snagio: ticked
+commit: 767567a
+
+## Browser test (2026-12-15)
+
+- **Result:** BLOCKED — classic checkout, stored url and the team-scoped test-mode link now pass; block checkout (owned by 01a2644f-69f8-72ed-87f8-d5aea884f97f) and webhook delivery (app accepts only https webhook URLs, local shop is http) could not run
+- **Guide:** plans/issues/browser-tests/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+- **Base URL / roles:** http://localhost:8080 · guest, admin; app http://localhost:8000 · dev@example.com (Test mode)
+- **AC source:** plan + snapshot 2026-12-15 (TC-1, TC-2, TC-7 derived)
+- **Tested by:** Claude (Playwright MCP)
+- **Re-run:** TC-3, TC-4, TC-5, TC-6 (blocked last run); TC-1, TC-2, TC-7 carried (steps 5–8 changed no settings field, plugin header or `OrderAdmin`)
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | no placeholder host; settings help text | PASS (carried from 2026-12-15) | — |
+| TC-2 | plugin header links | PASS (carried from 2026-12-15) | — |
+| TC-3 | url stored, "View in Vorgio" renders (classic checkout) | PASS | order #19 "Order received". Admin: On hold (unpaid), note "Vorgio invoice TEST-11 issued…", panel "Number: TEST-11" + **View in Vorgio →**. No console errors |
+| TC-4 | link is team-scoped, opens the invoice | PASS | href `…/studio-becker/invoices/01a27a92-…?mode=test`. After login it opens "Rechnung TEST-11" (Order 19) in Test-Modus, no 404. The host is `host.docker.internal:8000` (the request host the container used), not APP_URL. This is a dev artifact |
+| TC-5 | block checkout | BLOCKED | "There are no payment methods available", `wcBlocksRegistry` empty. Owned by 01a2644f-69f8-72ed-87f8-d5aea884f97f |
+| TC-6 | webhook payload url / D5 backfill | BLOCKED | the app's webhook form validates `url:https` (`Teams\Webhooks::create`), so no webhook for the http local shop. Covered by `WebhookControllerTest` |
+| TC-7 | no link without stored url (D4, negative) | PASS (carried from 2026-12-15) | — |
+
+### Carry forward
+- none
+
+## Decision (2026-12-15)
+
+**Steps 9 and 10 added (user, 2026-12-15): fix both late findings here.** Step 9: position ids from product/variation + occurrence, not WC item ids (Step 8 review: items are recreated on a retry). Step 10: `?mode=live` on live invoice links (Step 7 review: 404 for a member in a test session). Cent drift with round-at-subtotal stays with open issue 01a2644f-6a33-72db-969c-1caa9f270858.
+
+## Step 9 — started (2026-12-15)
+
+base_sha: 767567a8f853b3f8d15bfc17dd86453bdbe1e03e
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+dirty: plans/issues/browser-tests/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 9 — implemented (2026-12-15)
+
+base_sha: 767567a
+
+### Changed
+- `src/Checkout/LineItemMapper.php` — position ids no longer use the WC item id; keys are `product:<product id>:<variation id>:<n>`, `shipping:<method id>:<n>`, `fee:<n>` (n = 1-based occurrence of that prefix, counted over emitted positions), via new `occurrenceKey()`; `wc-discount` / `wc-order` unchanged; class docblock updated
+- `tests/Stubs/wc-classes.php` — `WC_OrderItemStub` gets `productId` / `variationId` + getters; `WC_ShippingItemStub` gets its own constructor with `methodId` + `get_method_id()`; `WC_OrderStub` gets `remove_order_items()` / `add_item()` mirroring WooCommerce's resume path
+- `tests/Unit/LineItemMapperTest.php` — fixtures carry product/method ids; new tests: recreated items with new item ids → byte-identical JSON; variations, repeated product, deleted product (id 0), two shipping lines of one method, two fees → the expected distinct keys
+- `tests/Unit/CheckoutHandlerTest.php` — new test: handle, recreate items under new ids, handle again → byte-identical request body and same Idempotency-Key; old `wc-item:21` expectation moved to `product:0:0:1`
+- `tests/Unit/PayloadBuilderTest.php` — not listed under **Files**, but it asserted the old `wc-item:9` key; fixture gets `productId: 90`, expectation `product:90:0:1`
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/PayloadBuilderTest.php → Tests:    33 passed (156 assertions)
+composer stan → [OK] No errors
+composer lint → {"files":[], ...} (clean)
+```
+Failing first: before the LineItemMapper change the new/updated tests ran `Tests:    5 failed, 22 passed (132 assertions)`.
+Verify widened: PayloadBuilderTest.php added to the step's two test files because it pins a position id.
+Classic-checkout walkthrough (order #20) · tree 5e48625fb64d9144d292948fe6351839cd4ec24a
+tree: 5e48625fb64d9144d292948fe6351839cd4ec24a
+
+### Self-critique
+- Checked WooCommerce's real resume path (`WC_Checkout::create_order`, WC in the Docker shop): it resumes a pending/failed order only when `has_cart_hash()` matches (items + total), then `remove_order_items()` and recreates them. So the recreated cart is the same cart in the same order, and a changed cart gets a **new** order with a new operation id. The app's 409 idempotency conflict should therefore not be reachable through a changed cart; if it ever happens, `CheckoutHandler` maps it via `VorgioApiException` to a failed order with note `<message> (409)` and the customer sees the generic "We could not issue your invoice…" notice. Left as is (no change requested).
+- Occurrence counted over emitted positions only (zero-cost shipping skipped before counting). Either choice is stable for an unchanged cart.
+- Shipping key uses `get_method_id()` only, per plan, not the instance id: two lines of the same method are told apart by `n`. A legacy method id with a colon (`flat_rate:3`) cannot collide, because `n` is always the last, colon-free segment.
+- Least sure: the walkthrough proves the new key reaches the app (stored position id = UUIDv5(op:`product:12:0:1`)), but it cannot force a real resume-with-recreation in the browser; that is proven only by the unit tests against the stub's `remove_order_items()` / `add_item()`.
+
+### Pressure-test questions for the reviewer
+1. Does any key still depend on WC item ids or on anything a recreated cart would change (the stub models only items; `get_date_created()` survives resume since the order row stays)?
+2. Is the 409 reporting in `CheckoutHandler` / `Gateway::process_payment()` acceptable given the cart-hash analysis above?
+3. Block checkout (Store API draft orders) has its own item-recreation logic; out of scope here, and the block checkout has no Vorgio method yet (issue 01a2644f-69f8-72ed-87f8-d5aea884f97f).
+
+#### UI walkthrough — classic checkout (short pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Place order" with "Pay by invoice (Vorgio)", 1× VORGIO-TEST-1 (product 12), last name "Step9 WT-s9k4q" | invoice issued, order unpaid | WT-s9k4q | order #20 `on-hold`, last name "Step9 WT-s9k4q", operation id 01a27aa1-61cc-72f0-a1a4-48a38ecac99a, invoice TEST-12 (01a27aa1-63e6-7175-96b1-80c87f1926be); app stores position id `9ff58576-7650-5227-8668-f515df7b4d0b` = UUIDv5(op + `:product:12:0:1`) computed locally | /checkout/order-received/20/?key=wc_order_8ZHHFWzEoRBNX | ✓ |
+
+Console: [LOG] JQMIGRATE: Migrate is installed, version 3.6.0 (×3); [INFO] [WooCommerce] Dependency detection enabled. Warnings will be shown for scripts that access wc.* globals without proper dependencies. Errors: 0, Warnings: 0
+Divergence: the confirmation page never showed the text "Order number" within 20 s (wait_for timed out); the order itself was placed and read back by WP-CLI. Predicted: same id as the old key would differ; observed the new product key in the app.
+
+## Step 9 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `src/Checkout/CheckoutHandler.php:77` — WooCommerce's cart hash (`WC_Cart::get_cart_hash`) covers cart contents and total only, so a retry with a changed billing address, or another shipping method at the same total, resumes the same order under the same operation id. If the earlier attempt was saved by the app but the plugin never saw the response (timeout), the app returns 409 (`Idempotency` middleware stores only 2xx), the order is marked failed with `<message> (409)`, and the customer gets the generic notice on every retry until the cart changes. This predates the step (the ids this step stabilizes are not involved) — why not now: decision (keep it as is / show a specific customer message / look up the existing invoice for the operation and adopt it)
+
+### Checked
+Goal: no key uses WC item ids any more (`product:<pid>:<vid>:<n>`, `shipping:<method>:<n>`, `fee:<n>`; `wc-discount`/`wc-order` unchanged); all three required tests present, plus deleted product (pid 0), shipping and fee duplicates · Verify run (tree MATCH): `vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/PayloadBuilderTest.php` → 33 passed (156 assertions); `composer stan` → [OK] No errors; `composer lint` → files: [] · classic-checkout walkthrough (logged, tree match) · conventions Non-negotiables, Framework correctness, Tests & hygiene, Static analysis: all met (strict_types, stubs extended rather than mocked around, no new baseline/ignore) · scope: PayloadBuilderTest.php outside **Files** but only updates a pinned old key, accepted · self-critique: WC resume path verified in the container (`class-wc-checkout.php:434-446`: resumes only on matching cart hash and pending/failed status, then `remove_order_items()`), and the recreated items follow the cart's order, so the occurrence counters are stable; shipping-key colon claim checked (n is always the last segment, no collision) · walkthrough: short pass present in the log and reads like evidence
+
+### Answers to the pressure-test questions
+1. No. The keys use product id, variation id, shipping method id, the type prefix and the occurrence counter. All of them come from the cart, which a resume keeps unchanged (same cart hash). Item ids appear only in the stub's `id` argument, which the mapper no longer reads. The date comes from the order row, which survives the resume.
+2. Acceptable for this step: a 409 goes through `VorgioApiException` → `markFailed` with `<message> (409)` in the order note, and the customer sees the generic notice. The cart-hash analysis holds for cart contents, but not for billing data or a shipping method at the same total. That gap predates this step and is carried forward above.
+3. Agreed: out of scope, owned by issue 01a2644f-69f8-72ed-87f8-d5aea884f97f.
+
+## Step 9 — approved (2026-12-15)
+
+snagio: ticked

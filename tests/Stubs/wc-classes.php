@@ -196,6 +196,32 @@ class WC_OrderStub
     }
 
     /**
+     * Drop the order's items of one type, or all of them, as WooCommerce does
+     * when it resumes an order on a checkout retry (`woocommerce_resume_order`).
+     */
+    public function remove_order_items(?string $type = null): void
+    {
+        if ($type === null || $type === 'line_item') {
+            $this->lineItems = [];
+        }
+        if ($type === null || $type === 'shipping') {
+            $this->shippingItems = [];
+        }
+        if ($type === null || $type === 'fee') {
+            $this->feeItems = [];
+        }
+    }
+
+    public function add_item(WC_OrderItemStub $item): void
+    {
+        match (true) {
+            $item instanceof WC_ShippingItemStub => $this->shippingItems[] = $item,
+            $item instanceof WC_FeeItemStub => $this->feeItems[] = $item,
+            default => $this->lineItems[] = $item,
+        };
+    }
+
+    /**
      * @return array<int, WC_OrderItemStub>
      */
     public function get_items(string $type = 'line_item'): array
@@ -300,6 +326,10 @@ class WC_OrderStub
     }
 }
 
+/**
+ * A line item. Stands in for WC_Order_Item_Product, so it carries the
+ * product and variation id too (0 when the product is gone).
+ */
 class WC_OrderItemStub
 {
     public function __construct(
@@ -308,12 +338,24 @@ class WC_OrderItemStub
         private float $subtotal = 0.0,
         private float $total = 0.0,
         private int $id = 0,
+        private int $productId = 0,
+        private int $variationId = 0,
     ) {
     }
 
     public function get_id(): int
     {
         return $this->id;
+    }
+
+    public function get_product_id(): int
+    {
+        return $this->productId;
+    }
+
+    public function get_variation_id(): int
+    {
+        return $this->variationId;
     }
 
     public function get_name(): string
@@ -339,6 +381,19 @@ class WC_OrderItemStub
 
 class WC_ShippingItemStub extends WC_OrderItemStub
 {
+    public function __construct(
+        string $name = 'Item',
+        float $total = 0.0,
+        int $id = 0,
+        private string $methodId = '',
+    ) {
+        parent::__construct(name: $name, total: $total, id: $id);
+    }
+
+    public function get_method_id(): string
+    {
+        return $this->methodId;
+    }
 }
 
 class WC_FeeItemStub extends WC_OrderItemStub
