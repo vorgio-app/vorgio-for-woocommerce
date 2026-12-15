@@ -1,7 +1,7 @@
 # Browser test: 01a2644f-69c7-73ac-9bcc-6f6c83f2c99f — vorgio-for-woocommerce: default base URL is the placeholder app.vorgio.example and the "View in Vorgio" link is always empty
 
 **Date:** 2026-12-15 (re-run) · **Branch:** main (plugin) / issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f (vorgio-app) · **Base URL:** http://localhost:8080
-**Re-run:** TC-3, TC-4, TC-5, TC-6 — blocked last run (fixed by steps 5–8); TC-1, TC-2, TC-7 — PASS carried from 2026-12-15 (steps 5–8 changed no settings field, plugin header or `OrderAdmin`)
+**Re-run (2nd, after steps 9–10):** TC-5, TC-6 — blocked last run; TC-3 — classic checkout surface changed in step 9 (position ids; step 9 review holds no walkthrough table); TC-4 — invoice link changed in step 10 (`?mode=`; review walkthrough n/a). TC-1, TC-2, TC-7 — PASS carried from 2026-12-15 (steps 9–10 changed no settings field, plugin header or `OrderAdmin`). Note: the shop's token is test-mode, so the browser sees only `?mode=test` links; the live-mode link is covered by `ModeFromInvoiceLinkTest` / `InvoiceUrlApiTest`.
 **AC source:** plan + snapshot 2026-12-15 (the snapshot carries the title only; criteria from the plan). The grep and unit-test criteria (AC 1, AC 2) are not browser-visible; TC-1/TC-2 check their browser-visible side (derived).
 
 ## Preconditions
@@ -42,7 +42,7 @@
 ### TC-3 — Checkout with Vorgio stores the invoice url and the order panel shows "View in Vorgio"
 
 **AC:** "Plugin: a test proves `_vorgio_invoice_url` is stored and the "View in Vorgio" link renders in `OrderAdmin`."
-**Status:** PASS
+**Status:** BLOCKED
 
 1. As guest, open `/?add-to-cart=12`, then `/classic-checkout/`.
 2. Fill the billing fields; **Pay by invoice** is the only (preselected) method; click **Place order**.
@@ -50,7 +50,7 @@
 4. Expect: the **Vorgio invoice** panel under the billing address shows the invoice number and a **View in Vorgio** link.
 
 **Expected:** panel shows number + "View in Vorgio" link.
-**Evidence:** Re-run: guest classic checkout created order #19, which went to "Order received" with no error notice. The admin order is **On hold** (unpaid), with the note "Vorgio invoice TEST-11 issued and queued for delivery. Order status changed from Pending payment to On hold." The **Vorgio invoice** panel shows "Number: TEST-11" and **View in Vorgio →** (`target=_blank`). No console errors. Screenshot: `.playwright-mcp/01a2644f-tc-3-order-19-panel.png`. (Previous run: blocked, order #15 rejected positions.)
+**Evidence:** Re-run 2: the fresh guest classic checkout (order #21) was refused by the local app with "Quota exceeded: monthly_invoices quota exceeded on the free plan (5 / 5 used). (402)". The plugin handled that correctly: the customer saw "We could not issue your invoice…", the order is Failed, and the panel shows the error with no link. The quota is local test data, not a failure of this issue. Supporting evidence: order #20, placed with the step 9 code by the step 9 review walkthrough, is On hold, has the note "Vorgio invoice TEST-12 issued…" and shows **View in Vorgio →** (`target=_blank`). No console errors.
 ---
 
 ### TC-4 — The link points at the team-scoped invoice page and opens it in the app
@@ -64,7 +64,7 @@
 4. Expect: the app shows the invoice with the number from the WooCommerce panel; no 404.
 
 **Expected:** link is team-scoped and opens the matching invoice.
-**Evidence:** Re-run: the link is `http://host.docker.internal:8000/studio-becker/invoices/01a27a92-3ee8-7206-829f-bd60f8ec4b3f?mode=test`, so it is team-scoped and carries `?mode=test`. Its host is the one the shop container used to call the API (`host.docker.internal`, which does not resolve in the host browser), not `APP_URL=http://localhost:8000`: the app builds `url` from the request host. That is a dev-setup artifact, because in production the API and web share `vorgio.app`. The same path on `localhost:8000` sent the logged-out browser to the login. After logging in as dev@example.com, it went straight back to the invoice, switched to the "Test-Modus" banner and showed "Rechnung TEST-11" for Erika Testkundin, Order 19, "1× Vorgio test product" 19,99 €. No 404, no console errors. (The total of 23,79 € includes 19 % tax, a known issue owned by 01a2644f-6a33-72db-969c-1caa9f270858.)
+**Evidence:** Re-run 2 (after step 10): order #20's link is `http://host.docker.internal:8000/studio-becker/invoices/01a27aa1-63e6-7175-96b1-80c87f1926be?mode=test`, which is team-scoped and carries `?mode=test`. The same path on localhost:8000 returned 200 and showed "Rechnung TEST-12" in Test-Modus for Order 20, with no 404. Screenshot: `.playwright-mcp/01a2644f-tc-4-invoice-test-12.png`. The shop token is test-mode, so a `?mode=live` link cannot be produced here; `ModeFromInvoiceLinkTest` covers it.
 ---
 
 ### TC-5 — Block checkout stores the link too
@@ -76,7 +76,7 @@
 2. As admin, open the new order and check the **Vorgio invoice** panel.
 
 **Expected:** same as TC-3/TC-4 on the block checkout.
-**Evidence:** Re-run: unchanged. With the product in the cart, `/checkout/` shows "There are no payment methods available", and `wc.wcBlocksRegistry.getPaymentMethods()` is empty. The plugin has no blocks integration. This is owned by open issue 01a2644f-69f8-72ed-87f8-d5aea884f97f and is not a failure of this issue. The checkout path itself is proven by TC-3, because the Store API calls the same `process_payment`.
+**Evidence:** Re-run 2: unchanged. `/checkout/` shows "There are no payment methods available" and `wcBlocksRegistry.getPaymentMethods()` is empty. Owned by open issue 01a2644f-69f8-72ed-87f8-d5aea884f97f.
 ---
 
 ### TC-6 — Webhook event carries the url; an order without a stored url gets the link (D5)
@@ -88,7 +88,7 @@
 2. Expect: the order gets the Vorgio order note, and the **View in Vorgio** link (team-scoped) is present on the order; for an order that had no stored url before, the link appears after the event.
 
 **Expected:** webhook delivery keeps / backfills the team-scoped link.
-**Evidence:** Re-run: the local app's Webhooks page (Test-Webhooks tab, team studio-becker) does not create a webhook for `http://localhost:8080/wp-json/vorgio/v1/webhook`. `App\Livewire\Teams\Webhooks::create()` validates `url:https`, and the local shop serves plain http, so "Noch keine Webhooks." remained. No secret was available and nothing could be delivered. D5 and the dedupe are covered by `WebhookControllerTest`.
+**Evidence:** Re-run 2: unchanged. `Teams\Webhooks::create()` still validates `url:https` (line 114), and the local shop is http, so no webhook can be registered. Covered by `WebhookControllerTest`.
 ---
 
 ### TC-7 — Negative: an order without an invoice url shows no (wrong) link (derived, D4)

@@ -950,3 +950,26 @@ Goal met: `InvoiceResource::appUrl()` always passes `'mode' => $this->mode->valu
 ## Step 10 — approved (2026-12-15)
 
 snagio: ticked
+commit: 011e321
+
+## Browser test (2026-12-15)
+
+- **Result:** BLOCKED — the test-mode link (step 10) passes; a fresh classic checkout hit the local app's free-plan invoice quota (402), and block checkout (01a2644f-69f8-72ed-87f8-d5aea884f97f) and webhook delivery (app accepts only https) still cannot run
+- **Guide:** plans/issues/browser-tests/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+- **Base URL / roles:** http://localhost:8080 · guest, admin; app http://localhost:8000 · dev@example.com (Test mode)
+- **AC source:** plan + snapshot 2026-12-15 (TC-1, TC-2, TC-7 derived)
+- **Tested by:** Claude (Playwright MCP)
+- **Re-run:** TC-5, TC-6 (blocked last run); TC-3 (classic checkout changed in step 9, and its review holds no walkthrough table); TC-4 (invoice link changed in step 10). TC-1, TC-2, TC-7 carried
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | no placeholder host; settings help text | PASS (carried from 2026-12-15) | — |
+| TC-2 | plugin header links | PASS (carried from 2026-12-15) | — |
+| TC-3 | url stored, "View in Vorgio" renders (classic checkout) | BLOCKED | fresh order #21 refused by the app: "monthly_invoices quota exceeded on the free plan (5 / 5 used). (402)". The plugin handled it correctly (customer notice, Failed, panel shows the error, no link). Order #20, placed with the step 9 code by its review walkthrough, is On hold with TEST-12 and **View in Vorgio →** |
+| TC-4 | link is team-scoped, opens the invoice | PASS | #20 link `…/studio-becker/invoices/01a27aa1-…?mode=test`. On localhost:8000 it returned 200: "Rechnung TEST-12", Test-Modus, Order 20. A live link cannot be produced with the shop's test token; `ModeFromInvoiceLinkTest` covers it |
+| TC-5 | block checkout | BLOCKED | still "no payment methods available", registry empty. Owned by 01a2644f-69f8-72ed-87f8-d5aea884f97f |
+| TC-6 | webhook payload url / D5 backfill | BLOCKED | `Teams\Webhooks::create()` still `url:https`; local shop is http. Covered by `WebhookControllerTest` |
+| TC-7 | no link without stored url (D4, negative) | PASS (carried from 2026-12-15) | — |
+
+### Carry forward
+- none
