@@ -126,6 +126,15 @@ class WC_OrderStub
         return $this->address1;
     }
 
+    /**
+     * Like WC_Order::set_billing_address_1(): the customer changed the address
+     * before a retry.
+     */
+    public function set_billing_address_1(string $address): void
+    {
+        $this->address1 = $address;
+    }
+
     public function get_billing_address_2(): string
     {
         return $this->address2;

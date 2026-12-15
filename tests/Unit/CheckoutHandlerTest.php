@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\RequestInterface;
 use Vorgio\Support\OperationDerivation;
@@ -227,11 +229,11 @@ it('reuses an operation id already stored on the order', function () {
     $stored = Uuid::v7();
     $order = vorgio_test_checkout_order(512);
     $order->update_meta_data(CheckoutHandler::META_OPERATION_ID, $stored);
-    $savesBeforeRequest = null;
+    $savedBeforeRequest = null;
 
     $history = vorgio_test_mock_sdk([
-        function (RequestInterface $request) use ($order, &$savesBeforeRequest): Response {
-            $savesBeforeRequest = count($order->get_saved_meta());
+        function (RequestInterface $request) use ($order, &$savedBeforeRequest): Response {
+            $savedBeforeRequest = $order->get_saved_meta();
 
             return vorgio_test_checkout_created();
         },
@@ -240,7 +242,9 @@ it('reuses an operation id already stored on the order', function () {
     (new CheckoutHandler())->handle($order);
 
     expect($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe($stored)
-        ->and($savesBeforeRequest)->toBe(0)
+        // One save before the call, for the payload; it keeps the stored id.
+        ->and($savedBeforeRequest)->toHaveCount(1)
+        ->and($savedBeforeRequest[0][CheckoutHandler::META_OPERATION_ID] ?? null)->toBe($stored)
         ->and(vorgio_test_idempotency_key($history, 0))
         ->toBe((new OperationDerivation($stored))->idempotencyKey('checkout.create'));
 });
@@ -290,3 +294,243 @@ it('stores no invoice url when the response has none', function (array $invoiceE
     'url absent' => [[]],
     'url null (team deleted)' => [['url' => null]],
 ]);
+
+/**
+ * A first attempt that never gets an answer: the SDK's four tries (one plus
+ * three retries) all time out, while the server may well have saved it.
+ *
+ * @return array<int, ConnectException>
+ */
+function vorgio_test_timed_out_attempt(): array
+{
+    return array_map(
+        static fn (): ConnectException => new ConnectException(
+            'cURL error 28: Operation timed out after 30001 milliseconds',
+            new Request('POST', 'https://vorgio.app/api/v1/checkouts'),
+        ),
+        range(1, 4),
+    );
+}
+
+/**
+ * The API's answer to a known `Idempotency-Key` sent with a different body
+ * (`App\Exceptions\Handler`, problem type `idempotency-key-conflict`).
+ */
+function vorgio_test_idempotency_conflict(): Response
+{
+    return vorgio_test_problem(409, 'Idempotency-Key conflict', 'Idempotency-Key was reused with a different request payload.');
+}
+
+const VORGIO_TEST_REPLAY_NOTE = 'This order took over the Vorgio invoice of an earlier checkout attempt. '
+    .'The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it.';
+
+it('replays the stored first payload when a retry with a changed billing address hits an idempotency conflict', function () {
+    $history = vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created([
+            'url' => 'https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b',
+        ])->withHeader('Idempotency-Replay', 'true'),
+    ]);
+
+    $order = vorgio_test_checkout_order(530);
+    $handler = new CheckoutHandler();
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed');
+
+    $order->set_billing_address_1('Side Street 2');
+    $issued = $handler->handle($order);
+
+    $firstBody = (string) $history[0]['request']->getBody();
+    $retryBody = (string) $history[4]['request']->getBody();
+    $notes = vorgio_test_note_texts($order);
+
+    expect($issued)->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_NUMBER))->toBe('2026-0042')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))
+        ->toBe('https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('')
+        ->and(array_slice($notes, -2))->toBe([
+            'Vorgio invoice 2026-0042 issued and queued for delivery.',
+            VORGIO_TEST_REPLAY_NOTE,
+        ])
+        ->and($history)->toHaveCount(6)
+        ->and($retryBody)->toContain('Side Street 2')
+        ->and($retryBody)->not->toBe($firstBody)
+        ->and((string) $history[5]['request']->getBody())->toBe($firstBody)
+        ->and(array_unique(array_map(
+            static fn (int $i): string => vorgio_test_idempotency_key($history, $i),
+            [0, 4, 5],
+        )))->toBe([vorgio_test_idempotency_key($history, 0)]);
+});
+
+it('fails the order without a replay on a 409 of another problem type', function () {
+    $history = vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_problem(409, 'Subscription exists', 'The client already has a running subscription.', [
+            'client_id' => '0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e',
+            'invoice' => ['id' => '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b', 'number' => 'T-0001'],
+        ]),
+        vorgio_test_checkout_created(),
+    ]);
+
+    $order = vorgio_test_checkout_order(531);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $order->set_billing_address_1('Side Street 2');
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
+        ->toBe('Subscription exists: The client already has a running subscription. (409)')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
+        ->and($history)->toHaveCount(5);
+});
+
+it('fails the order without a replay when no earlier payload is stored for the operation id', function () {
+    $history = vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created(),
+    ]);
+
+    $order = vorgio_test_checkout_order(532);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+
+    // The first attempt ran before the plugin stored payloads.
+    $order->delete_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+    $order->set_billing_address_1('Side Street 2');
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
+        ->toBe('Idempotency-Key conflict: Idempotency-Key was reused with a different request payload. (409)')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
+        ->and($history)->toHaveCount(5);
+});
+
+it('fails the order after one replay when the replay is refused as well', function () {
+    $history = vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created(),
+    ]);
+
+    $order = vorgio_test_checkout_order(533);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $order->set_billing_address_1('Side Street 2');
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
+        ->toBe('Idempotency-Key conflict: Idempotency-Key was reused with a different request payload. (409)')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->not->toBe('')
+        ->and($history)->toHaveCount(6);
+});
+
+it('fails the order without a replay when the order amounts changed since the first attempt', function () {
+    $history = vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created(),
+    ]);
+
+    $order = vorgio_test_checkout_order(537);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    // E.g. the merchant added an item before the customer paid the failed order.
+    $order->add_item(new WC_OrderItemStub(name: 'Gadget', quantity: 1, subtotal: 5.0, total: 5.0, id: 22));
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
+        ->and($history)->toHaveCount(5);
+});
+
+it('stores the payload with its operation id before the call and deletes it after success', function () {
+    $order = vorgio_test_checkout_order(534);
+    $storedBeforeRequest = null;
+    $sentBody = null;
+
+    vorgio_test_mock_sdk([
+        function (RequestInterface $request) use ($order, &$storedBeforeRequest, &$sentBody): Response {
+            $saved = $order->get_saved_meta();
+            $storedBeforeRequest = $saved[array_key_last($saved)][CheckoutHandler::META_CHECKOUT_PAYLOAD] ?? null;
+            $sentBody = (string) $request->getBody();
+
+            return vorgio_test_checkout_created();
+        },
+    ]);
+
+    (new CheckoutHandler())->handle($order);
+
+    $stored = json_decode((string) $storedBeforeRequest, true, flags: JSON_THROW_ON_ERROR);
+
+    expect($stored['operation_id'])->toBe($order->get_meta(CheckoutHandler::META_OPERATION_ID))
+        ->and(json_encode($stored['payload'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))
+        ->toBe($sentBody)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('')
+        ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())])
+        ->not->toHaveKey(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+});
+
+it('drops a stored payload together with an operation id it replaces', function () {
+    $order = vorgio_test_checkout_order(535);
+    $order->update_meta_data(CheckoutHandler::META_OPERATION_ID, 'wc-order-535-wc_order_test');
+    $order->update_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD, json_encode([
+        'operation_id' => 'wc-order-535-wc_order_test',
+        'payload' => ['client' => ['email' => 'stale@example.test']],
+    ], JSON_THROW_ON_ERROR));
+    $storedAtRequest = null;
+
+    $history = vorgio_test_mock_sdk([
+        function (RequestInterface $request) use ($order, &$storedAtRequest): Response {
+            $storedAtRequest = $order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+
+            return vorgio_test_idempotency_conflict();
+        },
+        vorgio_test_checkout_created(),
+    ]);
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    expect($issued)->toBeFalse()
+        ->and($storedAtRequest)->not->toContain('stale@example.test')
+        ->and(json_decode((string) $storedAtRequest, true)['operation_id'] ?? null)
+        ->toBe($order->get_meta(CheckoutHandler::META_OPERATION_ID))
+        ->and($history)->toHaveCount(1);
+});
+
+it('logs no customer data from the payload while replaying it', function () {
+    vorgio_test_set_settings(['debug_logging' => 'yes']);
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created(),
+    ]);
+
+    $order = vorgio_test_checkout_order(536);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $order->set_billing_address_1('Side Street 2');
+    $handler->handle($order);
+
+    $logged = implode("\n", array_column($GLOBALS['vorgio_wc_test_logs'], 'message'));
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($logged)->toContain('Checkout succeeded.')
+        ->and($logged)->toContain('"replayed":true');
+
+    foreach (['buyer@example.test', 'Jane', 'Doe', 'Main 1', 'Side Street 2', '10115', 'Berlin', 'Widget'] as $personal) {
+        expect($logged)->not->toContain($personal);
+    }
+});

@@ -34,6 +34,19 @@ final class CheckoutHandler
     public const META_CHECKOUT_ERROR = '_vorgio_checkout_error';
     public const META_OPERATION_ID = '_vorgio_operation_id';
 
+    /**
+     * The payload first sent under the order's operation id, as JSON
+     * `{operation_id, payload}`; deleted once an invoice id is on the order.
+     * It holds the customer data the order holds anyway and is never logged.
+     */
+    public const META_CHECKOUT_PAYLOAD = '_vorgio_checkout_payload';
+
+    /** Problem type of a known `Idempotency-Key` sent with a different body. */
+    private const PROBLEM_IDEMPOTENCY_CONFLICT = 'https://vorgio.app/problems/idempotency-key-conflict';
+
+    /** The SDK's body encoding: stored payloads must re-encode to the same bytes. */
+    private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+
     /** Canonical UUIDv7: version nibble 7, RFC 9562 variant (10xx). */
     private const UUID_V7_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i';
 
@@ -59,9 +72,35 @@ final class CheckoutHandler
         $operationId = $this->operationIdFor($order);
 
         $payload = PayloadBuilder::build($order, SdkFactory::settings(), $operationId);
+        $firstPayload = $this->firstPayload($order, $operationId);
+        if ($firstPayload === null) {
+            $firstPayload = $payload;
+            $this->storeFirstPayload($order, $operationId, $payload);
+        }
+        // One save before the call: a new operation id and the first payload.
+        $order->save();
+
+        $replayed = false;
 
         try {
-            $response = $client->checkouts()->create($payload, operationId: $operationId);
+            try {
+                $response = $client->checkouts()->create($payload, operationId: $operationId);
+            } catch (VorgioApiException $e) {
+                // An earlier attempt under this key created the invoice but its
+                // answer never arrived, and this attempt's body differs (e.g. a
+                // new billing address). The API replays its stored 2xx only for
+                // the same bytes, so resend the first payload, once. Whatever
+                // the replay throws goes to the catches below.
+                // Never take over an invoice whose amounts differ from the
+                // order's now (a wrong invoice is worse than none).
+                if (! $this->isIdempotencyConflict($e) || $firstPayload === $payload
+                    || self::amounts($firstPayload) !== self::amounts($payload)) {
+                    throw $e;
+                }
+
+                $response = $client->checkouts()->create($firstPayload, operationId: $operationId);
+                $replayed = true;
+            }
         } catch (VorgioValidationException $e) {
             $this->markFailed($order, $this->formatValidationErrors($e), $e);
 
@@ -114,18 +153,24 @@ final class CheckoutHandler
         }
 
         $order->delete_meta_data(self::META_CHECKOUT_ERROR);
+        $order->delete_meta_data(self::META_CHECKOUT_PAYLOAD);
 
         $note = $invoiceNumber !== ''
             ? sprintf(__('Vorgio invoice %s issued and queued for delivery.', 'vorgio-for-woocommerce'), $invoiceNumber)
             : __('Vorgio invoice issued and queued for delivery.', 'vorgio-for-woocommerce');
 
         $order->update_status('on-hold', $note);
+        if ($replayed) {
+            // One literal: the i18n tools extract no concatenated strings.
+            $order->add_order_note(__('This order took over the Vorgio invoice of an earlier checkout attempt. The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it.', 'vorgio-for-woocommerce'));
+        }
         $order->save();
 
         Logger::info('Checkout succeeded.', [
             'order_id' => (int) $order->get_id(),
             'invoice_id' => $invoiceId,
             'invoice_number' => $invoiceNumber,
+            'replayed' => $replayed,
         ]);
 
         return true;
@@ -138,7 +183,8 @@ final class CheckoutHandler
      * `Idempotency-Key` instead of creating a second invoice.
      *
      * A stored value that is not a UUIDv7 can never have reached the API (the
-     * SDK refuses it before sending), so it is replaced rather than reused.
+     * SDK refuses it before sending), so it is replaced rather than reused,
+     * and a payload stored with it goes too. The caller saves the order.
      */
     private function operationIdFor(WC_Order $order): string
     {
@@ -149,9 +195,72 @@ final class CheckoutHandler
 
         $operationId = Uuid::v7();
         $order->update_meta_data(self::META_OPERATION_ID, $operationId);
-        $order->save();
+        $order->delete_meta_data(self::META_CHECKOUT_PAYLOAD);
 
         return $operationId;
+    }
+
+    /**
+     * The payload stored for `$operationId` by an earlier attempt, or null
+     * when none is stored, it belongs to another operation id or it is
+     * unreadable.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function firstPayload(WC_Order $order, string $operationId): ?array
+    {
+        $json = (string) $order->get_meta(self::META_CHECKOUT_PAYLOAD);
+        if ($json === '') {
+            return null;
+        }
+
+        try {
+            $stored = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        if (! is_array($stored) || ($stored['operation_id'] ?? null) !== $operationId || ! is_array($stored['payload'] ?? null)) {
+            return null;
+        }
+
+        /** @var array<string, mixed> $payload */
+        $payload = $stored['payload'];
+
+        return $payload;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function storeFirstPayload(WC_Order $order, string $operationId, array $payload): void
+    {
+        $order->update_meta_data(self::META_CHECKOUT_PAYLOAD, json_encode([
+            'operation_id' => $operationId,
+            'payload' => $payload,
+        ], self::JSON_FLAGS));
+    }
+
+    /**
+     * What decides the invoice total, the tax rate and the position amounts,
+     * as JSON: a stored `19.0` comes back as `19`, the same on the wire.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private static function amounts(array $payload): string
+    {
+        $invoice = is_array($payload['invoice'] ?? null) ? $payload['invoice'] : [];
+        $positions = is_array($invoice['positions'] ?? null) ? $invoice['positions'] : [];
+
+        return json_encode([
+            $invoice['tax_rate'] ?? null,
+            array_map(static fn ($position) => is_array($position) ? ($position['amount_cents'] ?? null) : null, array_values($positions)),
+        ], self::JSON_FLAGS);
+    }
+
+    private function isIdempotencyConflict(VorgioApiException $e): bool
+    {
+        return $e->statusCode === 409 && $e->problemType() === self::PROBLEM_IDEMPOTENCY_CONFLICT;
     }
 
     private function markFailed(WC_Order $order, string $reason, ?\Throwable $exception = null): void

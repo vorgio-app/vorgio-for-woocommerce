@@ -19,6 +19,7 @@ uses()->beforeEach(function () {
     $GLOBALS['vorgio_wc_test_filters'] = [];
     $GLOBALS['vorgio_wc_test_actions'] = [];
     $GLOBALS['vorgio_wc_test_notices'] = [];
+    $GLOBALS['vorgio_wc_test_logs'] = [];
     WC_OrderStub::resetRegistry();
 })->in('Unit');
 

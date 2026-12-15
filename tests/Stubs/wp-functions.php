@@ -128,9 +128,18 @@ if (! function_exists('wp_json_encode')) {
 }
 
 if (! function_exists('wc_get_logger')) {
+    /**
+     * Records every log line in `$GLOBALS['vorgio_wc_test_logs']` as
+     * `{level, message}`, so a test can read what the plugin logged.
+     */
     function wc_get_logger(): ?object
     {
-        return null;
+        return new class () {
+            public function log(string $level, string $message, array $context = []): void
+            {
+                $GLOBALS['vorgio_wc_test_logs'][] = ['level' => $level, 'message' => $message];
+            }
+        };
     }
 }
 
