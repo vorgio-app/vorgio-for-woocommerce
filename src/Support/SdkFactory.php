@@ -14,6 +14,11 @@ use Vorgio\VorgioClient;
  */
 final class SdkFactory
 {
+    /**
+     * Host the plugin talks to when the "Vorgio base URL" setting is left empty.
+     */
+    public const DEFAULT_BASE_URL = 'https://vorgio.app';
+
     public static function client(): ?VorgioClient
     {
         /** @var VorgioClient|null $override */
@@ -28,7 +33,7 @@ final class SdkFactory
             return null;
         }
 
-        $baseUrl = trim((string) ($settings['api_base_url'] ?? '')) ?: 'https://app.vorgio.example';
+        $baseUrl = trim((string) ($settings['api_base_url'] ?? '')) ?: self::DEFAULT_BASE_URL;
 
         return new VorgioClient(
             token: $token,

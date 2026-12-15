@@ -32,7 +32,7 @@ function vorgio_test_event_payload(string $type, int $orderId, string $invoiceId
             'invoice' => [
                 'id' => $invoiceId,
                 'number' => $invoiceNumber,
-                'url' => 'https://app.vorgio.example/invoices/'.$invoiceId,
+                'url' => 'https://vorgio.app/acme/invoices/'.$invoiceId,
             ],
             'client' => ['id' => 'cli_test'],
         ],

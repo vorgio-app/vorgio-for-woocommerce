@@ -4,16 +4,16 @@
     "type": "wordpress-plugin",
     "license": "GPL-2.0-or-later",
     "keywords": ["wordpress", "woocommerce", "vorgio", "invoicing", "payment-gateway"],
-    "homepage": "https://app.vorgio.example",
+    "homepage": "https://vorgio.app",
     "support": {
-        "docs": "https://app.vorgio.example/docs/integrations/payment-provider/10-woocommerce",
+        "docs": "https://vorgio.app/docs/integrations/payment-provider/10-woocommerce",
         "issues": "https://github.com/vorgio-app/vorgio-for-woocommerce/issues",
         "source": "https://github.com/vorgio-app/vorgio-for-woocommerce"
     },
     "authors": [
         {
             "name": "Vorgio",
-            "homepage": "https://app.vorgio.example"
+            "homepage": "https://vorgio.app"
         }
     ],
     "require": {

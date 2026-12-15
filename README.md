@@ -1,6 +1,6 @@
 # Vorgio for WooCommerce
 
-Pay-by-invoice gateway for WooCommerce, backed by [Vorgio](https://app.vorgio.example).
+Pay-by-invoice gateway for WooCommerce, backed by [Vorgio](https://vorgio.app).
 
 When a customer picks **Pay by invoice (Vorgio)** at checkout, the plugin:
 

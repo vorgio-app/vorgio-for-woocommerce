@@ -66,7 +66,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Walkthrough:** none
 - **Also:** design · S · `../vorgio-app/app/Http/Resources/InvoiceResource.php:69` — `url` is `null` when the invoice team is soft-deleted; the docs sentence and the SDK changelog note should say `string|null`
 
-### Step 3 — Plugin: default and fallback host is https://vorgio.app, no placeholder host left — ⬜ todo
+### Step 3 — Plugin: default and fallback host is https://vorgio.app, no placeholder host left — ✅ done
 
 - **Goal:** `Gateway` field `api_base_url` defaults to `https://vorgio.app`, with the description "Change only for testing against another Vorgio instance." (D6). `SdkFactory::client()` falls back to `https://vorgio.app` for an empty or whitespace-only setting. The plugin header uses `https://vorgio.app/docs/integrations/payment-provider/10-woocommerce` (Plugin URI) and `https://vorgio.app` (Author URI), and so do `composer.json` (`homepage`, `support.docs`, author homepage) and `README.md`. The `WebhookControllerTest` fixture uses `https://vorgio.app/acme/invoices/<id>`. A new `tests/Unit/SdkFactoryTest.php`, seen failing first, asserts `->baseUrl === 'https://vorgio.app'` for a missing, an empty and a blank setting, and that a set value wins. `GatewayTest` asserts the default.
 - **Files:** `src/Gateway.php`, `src/Support/SdkFactory.php`, `vorgio-for-woocommerce.php`, `composer.json`, `README.md`, `tests/Unit/SdkFactoryTest.php` (new), `tests/Unit/GatewayTest.php`, `tests/Unit/WebhookControllerTest.php` (fixture line)

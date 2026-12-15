@@ -18,6 +18,13 @@ it('exposes the expected form-field keys', function () {
         ->and($keys)->toContain('tax_rate');
 });
 
+it('defaults the vorgio base url to https://vorgio.app', function () {
+    $field = (new Gateway())->form_fields['api_base_url'];
+
+    expect($field['default'])->toBe('https://vorgio.app')
+        ->and($field['description'])->toBe('Change only for testing against another Vorgio instance.');
+});
+
 it('reports unavailable when the api token is empty', function () {
     update_option('woocommerce_vorgio_settings', ['enabled' => 'yes', 'api_token' => '']);
 

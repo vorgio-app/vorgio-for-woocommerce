@@ -2,11 +2,11 @@
 
 /**
  * Plugin Name: Vorgio for WooCommerce
- * Plugin URI: https://app.vorgio.example/docs/integrations/payment-provider/10-woocommerce
+ * Plugin URI: https://vorgio.app/docs/integrations/payment-provider/10-woocommerce
  * Description: Pay-by-invoice gateway backed by Vorgio. Issues a numbered invoice on checkout, emails it to the customer, and updates the order via webhooks.
  * Version: 0.1.0
  * Author: Vorgio
- * Author URI: https://app.vorgio.example
+ * Author URI: https://vorgio.app
  * Text Domain: vorgio-for-woocommerce
  * Domain Path: /languages
  * Requires at least: 6.4

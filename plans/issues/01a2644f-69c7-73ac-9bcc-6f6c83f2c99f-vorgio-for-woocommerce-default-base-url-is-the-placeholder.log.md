@@ -220,3 +220,80 @@ Goal: all four pages show `url` in the sample payload plus one sentence each (si
 ## Step 2 — approved (2026-12-15)
 
 snagio: ticked
+commit: 5d27717
+
+## Step 3 — started (2026-12-15)
+
+base_sha: 5d27717ec7e25994bbb2dc4d85703aa4fd6b7aea
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 3 — implemented (2026-12-15)
+
+base_sha: 5d27717ec7e25994bbb2dc4d85703aa4fd6b7aea
+
+### Changed
+- `src/Support/SdkFactory.php` — new `DEFAULT_BASE_URL = 'https://vorgio.app'` constant; empty/blank setting falls back to it instead of the placeholder host
+- `src/Gateway.php` — `api_base_url` default is `SdkFactory::DEFAULT_BASE_URL`; description "Change only for testing against another Vorgio instance." (D6)
+- `vorgio-for-woocommerce.php` — Plugin URI / Author URI on `https://vorgio.app`
+- `composer.json` — `homepage`, `support.docs`, author homepage on `https://vorgio.app`
+- `README.md` — intro link on `https://vorgio.app`
+- `tests/Unit/SdkFactoryTest.php` (new) — fallback for missing/empty/blank setting (seen failing first: 3 failed, `'https://app.vorgio.example'`), set value wins (trimmed), no token → null, filter override returned
+- `tests/Unit/GatewayTest.php` — asserts default `https://vorgio.app` and the new description
+- `tests/Unit/WebhookControllerTest.php` — fixture url `https://vorgio.app/acme/invoices/<id>` (team-scoped shape)
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `src/Gateway.php:79` — shops that already saved the settings form keep `https://app.vorgio.example` in `woocommerce_vorgio_settings[api_base_url]`; a one-time upgrade routine (or treating that exact value as empty) is needed — why not now: decision (migration question, named in the plan's Risks)
+
+### Verification
+```
+vendor/bin/pest tests/Unit/SdkFactoryTest.php tests/Unit/GatewayTest.php tests/Unit/WebhookControllerTest.php → Tests:    18 passed (39 assertions)
+composer validate --strict → ./composer.json is valid
+composer lint → {"files":[]} (clean)
+! grep -rn "vorgio.example" . --exclude-dir={vendor,dist,output,.git,node_modules,plans} → no matches, exit 0
+composer format → {"files":[]} (nothing to change)
+composer stan → [OK] No errors
+```
+tree: 10bfffbc6e2ebde841033f4073416117b1a61e6d
+
+### Self-critique
+- Put the default in one constant on `SdkFactory` (used by `Gateway` too) rather than two literals; tests still pin the literal `https://vorgio.app` so a constant change cannot pass silently.
+- `src/Admin/OrderAdmin.php:68` still reads `api_base_url` for its `/invoices/<id>` fallback; left untouched because Step 4 removes that fallback (D4).
+- Least sure: whether the stored-option migration should be pulled into this issue (carried forward as a decision).
+
+### Pressure-test questions for the reviewer
+1. Filter isolation: `tests/Pest.php` resets `$GLOBALS['vorgio_wc_test_filters']` in `beforeEach` for `Unit`, so the filter test in `SdkFactoryTest` cannot leak — confirm.
+2. The no-token test sets a base url and still expects `null` — the token check precedes the host fallback.
+3. Scoped build: no dependency change; `Vorgio\VorgioClient` reference unchanged, so `build/output` needs no rebuild for this step.
+
+## Step 3 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none new (the implementer's stored-option migration item, `src/Gateway.php:79`, stands as logged: it needs a decision)
+
+### Checked
+Goal and every Files entry met (default + D6 description via `SdkFactory::DEFAULT_BASE_URL`, empty/blank fallback, plugin header, composer.json homepage/support.docs/author, README, webhook fixture team-scoped) · ran `vendor/bin/pest tests/Unit/SdkFactoryTest.php tests/Unit/GatewayTest.php tests/Unit/WebhookControllerTest.php` → 18 passed (39 assertions); `composer validate --strict` → valid; `composer lint` → files [] ; `! grep -rn "vorgio.example" …` → no matches (tree MATCH, ran anyway as all fast) · `composer stan` → [OK] No errors · conventions: Non-negotiables (default host rule now true, strings through `__()` with text domain), Framework correctness (strict_types in new test), Tests & hygiene (Pest in tests/Unit, filter injection, stubs) · self-critique: one constant, tests pin the literal — confirmed; OrderAdmin fallback left for Step 4 — correct scope · no leftover "self-hosted" wording anywhere · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Confirmed: `tests/Pest.php` `uses()->beforeEach(...)->in('Unit')` resets `$GLOBALS['vorgio_wc_test_filters'] = []` (and options) before every Unit test, so the filter appended in `SdkFactoryTest` cannot leak.
+2. Confirmed: in `SdkFactory::client()` the `$token === ''` return null precedes the `$baseUrl` line; the test uses a whitespace-only token with a set base url and gets `null`.
+3. Confirmed: diff touches no `composer.json` require/autoload and no `scoper.inc.php`; `SdkFactory`/`Gateway` live in the unscoped plugin namespace, so no rebuild is needed.
+
+## Step 3 — approved (2026-12-15)
+
+snagio: ticked

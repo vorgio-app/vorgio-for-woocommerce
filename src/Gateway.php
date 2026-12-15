@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vorgio\WooCommerce;
 
+use Vorgio\WooCommerce\Support\SdkFactory;
 use WC_Order;
 use WC_Payment_Gateway;
 
@@ -74,8 +75,8 @@ class Gateway extends WC_Payment_Gateway
             'api_base_url' => [
                 'title' => __('Vorgio base URL', 'vorgio-for-woocommerce'),
                 'type' => 'text',
-                'description' => __('Override only if you run a self-hosted Vorgio instance.', 'vorgio-for-woocommerce'),
-                'default' => 'https://app.vorgio.example',
+                'description' => __('Change only for testing against another Vorgio instance.', 'vorgio-for-woocommerce'),
+                'default' => SdkFactory::DEFAULT_BASE_URL,
                 'desc_tip' => true,
             ],
             'webhook_secret' => [
