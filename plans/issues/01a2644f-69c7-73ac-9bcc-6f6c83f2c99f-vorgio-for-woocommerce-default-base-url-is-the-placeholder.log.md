@@ -861,3 +861,92 @@ Goal: no key uses WC item ids any more (`product:<pid>:<vid>:<n>`, `shipping:<me
 ## Step 9 — approved (2026-12-15)
 
 snagio: ticked
+commit: 114f0cc
+
+## Step 10 — started (2026-12-15)
+
+base_sha: 811494ed8810bbad57a1c9460bdccaec788694a6
+repo: ../vorgio-app (this step's files live there; plugin HEAD 114f0cc8cd2a8d0e4c2d7185fa1ef9893c86c8b1)
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+app dirty: none
+
+## Step 10 — implemented (2026-12-15)
+
+base_sha: 811494e (vorgio-app; full sha in "Step 10 — started")
+repo: ../vorgio-app (uncommitted on branch issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f)
+
+### Changed
+- `../vorgio-app/app/Http/Resources/InvoiceResource.php` — `appUrl()` always adds `'mode' => $this->mode->value`, so a live invoice's url ends in `?mode=live` (test stays `?mode=test`); docblock updated; the now unused `App\Enums\Mode` import removed. `invoices.mode` is NOT NULL default `live` and `StampsMode` sets it on create, so `->value` cannot hit null.
+- `../vorgio-app/app/Http/Middleware/ResolveWebTenantFromUrl.php` — docblock only: the invoice url carries the invoice's mode and so opens from a session in either mode (it said only test-mode links carry it). No code change.
+- `../vorgio-app/tests/Feature/Mode/ModeFromInvoiceLinkTest.php` — the resource test now expects `?mode=live` for the live invoice; the old "leaves the mode alone when a live invoice is opened" (which asserted the 404) became "opens a live invoice by its url from a test session and switches the session to live mode": the bare url still 404s from a test session (proves the parameter is what helps), the real url gives 200 and session `live`. File docblock updated.
+- `../vorgio-app/tests/Feature/Api/V1/InvoiceUrlApiTest.php` — `invoiceUrlExpectedFor()` takes `Mode $mode = Mode::Live` and puts it in the route; the GET test's literal check now ends in `?mode=live`; the test-mode GET test checks both the helper with `Mode::Test` and a literal `…?mode=test`. Every other case (checkout, webhook payload, both list N+1 tests) goes through the helper and so now pins `?mode=live`.
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/03-checkouts-endpoint.md` — sample url ends in `?mode=live`; the sentence now says the link opens the app in the invoice's mode (`?mode=live` / `?mode=test`) and switches Vorgio to that mode (DE in formal "Sie" register, unchanged surrounding text).
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/04-webhooks.md` — sample url ends in `?mode=live` (the prose says "same link as the checkout response", so no other change).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+php artisan test --compact tests/Feature/Mode/ModeFromInvoiceLinkTest.php → {"tool":"pest","result":"passed","tests":6,"passed":6,"assertions":16}
+php artisan test --compact tests/Feature/Api/V1/InvoiceUrlApiTest.php → {"tool":"pest","result":"passed","tests":7,"passed":7,"assertions":30}
+vendor/bin/pint --dirty --format agent → {"tool":"pint","result":"passed"}
+vendor/bin/phpstan analyse app/Http/Resources/InvoiceResource.php --memory-limit=2G --no-progress → {"tool":"phpstan","result":"passed","errors":0}
+vendor/bin/phpstan analyse app/Http/Resources/InvoiceResource.php app/Http/Middleware/ResolveWebTenantFromUrl.php --memory-limit=2G --no-progress → {"tool":"phpstan","result":"passed","errors":0}
+vendor/bin/phpstan analyse --memory-limit=2G --no-progress (app, whole project) → {"tool":"phpstan","result":"passed","errors":0}
+composer stan (plugin, whole project) → [OK] No errors
+```
+Verify narrowed: the plan's line passes two paths to one `php artisan test`, which the app conventions forbid ("Too many arguments"); ran one command per file instead.
+Failing first: with HEAD's `InvoiceResource.php` restored, ModeFromInvoiceLinkTest failed 2 (url without `?mode=live`; 404 instead of 200) and InvoiceUrlApiTest failed 5 (GET, checkout, webhook payload, both lists: url without `?mode=live`); code restored, both green again.
+Consumer tests beyond the plan's Verify (one command each): TestModeWebhookRoutingTest 3/3, TestModeCheckoutTest 5/5, CheckoutYearlyWebhookFlowTest 1/1, CheckoutsRecurringTest 15/15, Prezet/DocsRenderTest 63/63 — all passed.
+Pin search (Review hardest): `grep -rnE "invoice\.url|data\.url|data\.\*\.url|toHaveKey\('url'|route\('invoices\.show'" tests` — the only resource-url pins are in the two files above; the other `invoices.show` hits are Livewire redirects, page links and the `LetterDispatchFailed` notification url, none of which read `InvoiceResource`.
+Scribe: not regenerated — field name and type unchanged; `public/api-reference` and `.scribe` carry no invoice `url` sample (the only `"url"` there is a `payment_details` Stripe link).
+app_tree: ec528b4d8a79caee0c744da624a56b60c82d21a6 (vorgio-app working tree incl. untracked, temp index)
+tree: 51c933639ae93c81845fa7b082304a3e97d6f8e6
+
+### Self-critique
+- Considered keeping the live link bare and having the middleware fall back across modes instead; rejected — the plan and the user decision say the url carries `?mode=live`, and the middleware already accepts it.
+- The webhook payload of every live invoice changes shape of its `url` value (additive query string). The plugin stores `url` verbatim and D5 rewrites `_vorgio_invoice_url` when the value differs, so live orders get one extra meta write on their next event — once, then idempotent. vorgio-php's changelog does not describe the url's query, so no SDK change.
+- Least sure: the middleware docblock edit is outside the plan's Files list; it is comment-only and would otherwise misstate that only test links carry a mode.
+
+### Pressure-test questions for the reviewer
+1. Does any test outside the two files pin a live invoice's bare `url` (e.g. a webhook payload snapshot or `assertExactJson` on an invoice body)? My grep found none; `SendInvoiceChannelApiTest`'s `assertExactJson` is not an invoice body.
+2. Is the DE sentence ("Der Link öffnet die App im Modus der Rechnung: …") in parity with the EN one and in the "Sie" register?
+3. Should the plugin's own fixtures (`tests/Unit/*` webhook/checkout urls) show `?mode=live` for realism? They are opaque strings to the plugin, so I left them.
+
+## Step 10 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal met: `InvoiceResource::appUrl()` always passes `'mode' => $this->mode->value`, so a live invoice's url ends in `?mode=live`, and the test-mode url is unchanged. Both required tests are there (`ModeFromInvoiceLinkTest`: the resource url carries `?mode=live`, and a test session that opens it gets 200 with the session now `live`, while the bare url still gives 404). The EN/DE `03` sentence and the `03`/`04` samples are updated. Tree MATCH. I re-ran both test files myself, one command each: ModeFromInvoiceLinkTest 6/6 (16 assertions), InvoiceUrlApiTest 7/7 (30). Pint `--test` on the 4 changed PHP files passed. Larastan on InvoiceResource.php and ResolveWebTenantFromUrl.php: 0 errors. Plugin `composer stan`: [OK] No errors (no plugin change). Verify narrowed: the plan's line passes two paths to one `php artisan test`, so I ran one command per file. I took the consumer-test runs and the failing-first proof from the log. Conventions checked: Non-negotiables (server contract, additive field, no placeholder host), Framework, Tests & hygiene, Static analysis. Self-critique claims checked: `Mode` import removed and unused; `mode` is non-null per the implementer's note; the middleware edit is comment-only and corrects a sentence this step made false, so it is accepted as in scope. Review hardest: the only resource-url pins are in the two test files, and `invoiceUrlExpectedFor()` now defaults to `Mode::Live`, so the checkout, webhook and list cases pin `?mode=live`. `Handler.php` embeds the resource but asserts no url. Walkthrough: n/a (`none`).
+
+### Answers to the pressure-test questions
+1. None found. `grep` over `tests` for `['url']`, `data.url`, `data.invoice.url` and `"url"` hits only the two changed files and unrelated template/font urls. No `invoices/0193…` sample without `?mode=` is left in `prezet` or `../vorgio-php` docs.
+2. Yes. "Der Link öffnet die App im Modus der Rechnung: Er endet bei einer Live-Rechnung auf `?mode=live` und bei einer Testmodus-Rechnung auf `?mode=test` und schaltet Vorgio in diesen Modus." matches the EN sentence clause for clause and uses no direct address, so it is consistent with the surrounding "Sie" text.
+3. No. The plugin stores `url` verbatim and treats it as opaque, so its fixtures need no realism change. This is not worth a finding.
+
+## Step 10 — approved (2026-12-15)
+
+- App commit: `8bf63b8` (../vorgio-app, branch `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f`)
+
+## Step 10 — approved (2026-12-15)
+
+snagio: ticked

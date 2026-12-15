@@ -194,7 +194,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Risks:** a product deleted between attempts (product id 0). Positions without a product fall back to the occurrence index.
 - **Walkthrough:** short (classic checkout)
 
-### Step 10 — App: a live invoice's url opens the app in live mode — ⬜ todo
+### Step 10 — App: a live invoice's url opens the app in live mode — ✅ done
 
 - **Goal:** Found in Step 7's review (user decision 2026-12-15). `InvoiceResource::url` adds `?mode=live` for live invoices too, so a member whose session is in test mode no longer gets a 404 from a live order's link. `ResolveWebTenantFromUrl` already accepts `live`.
   - Tests:
