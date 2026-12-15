@@ -158,7 +158,7 @@ There are two defects. (1) The gateway setting `api_base_url` defaults to `https
 - **Risks:** a cross-site link can flip a member's session into test mode. That is visible (amber badge) and harmless, since it is the same as the toggle, but name it in the docblock. `Scribe` is unchanged, since the field and its type stay the same.
 - **Walkthrough:** none
 
-### Step 8 — Plugin: a Vorgio order stays unpaid on-hold, because the invoice is issued in process_payment, not before it — ⬜ todo
+### Step 8 — Plugin: a Vorgio order stays unpaid on-hold, because the invoice is issued in process_payment, not before it — ✅ done
 
 - **Goal:** Pre-existing defect from the Step 5 walkthrough (user decision 2026-12-15).
   - **Today:** `CheckoutHandler` runs on `woocommerce_checkout_order_processed` and sets `on-hold` before WooCommerce asks `needs_payment()`. That check is true only for `pending` / `failed`. Core then calls `process_order_without_payment()` → `payment_complete()`, so every Vorgio order is marked paid and goes to `processing` at checkout.

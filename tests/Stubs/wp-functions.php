@@ -141,6 +141,16 @@ if (! function_exists('wc_get_order')) {
     }
 }
 
+if (! function_exists('wc_add_notice')) {
+    /**
+     * Records the notice instead of queueing it in the session.
+     */
+    function wc_add_notice(string $message, string $notice_type = 'success', array $data = []): void
+    {
+        $GLOBALS['vorgio_wc_test_notices'][] = ['type' => $notice_type, 'message' => $message];
+    }
+}
+
 if (! function_exists('wc_get_orders')) {
     function wc_get_orders(array $args = []): array
     {

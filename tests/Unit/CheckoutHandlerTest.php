@@ -2,117 +2,11 @@
 
 declare(strict_types=1);
 
-use GuzzleHttp\Client as GuzzleClient;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\RequestInterface;
 use Vorgio\Support\OperationDerivation;
-use Vorgio\Support\RetryPolicy;
 use Vorgio\Util\Uuid;
-use Vorgio\VorgioClient;
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
-use Vorgio\WooCommerce\Gateway;
-use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
-use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
-
-/**
- * Injects a real VorgioClient whose HTTP layer answers from `$responses`, via
- * the `vorgio_wc_sdk_client` filter. Every request the client sends is
- * appended to the returned history array. The client keeps the SDK's default
- * retry count (3 retries on 5xx/transport errors) but without the delays.
- *
- * @param  array<int, Response|callable(RequestInterface): Response>  $responses
- * @return ArrayObject<int, array<string, mixed>>
- */
-function vorgio_test_mock_sdk(array $responses): ArrayObject
-{
-    $history = new ArrayObject();
-    $stack = HandlerStack::create(new MockHandler($responses));
-    $stack->push(Middleware::history($history));
-
-    $client = new VorgioClient(
-        token: 'act_test',
-        baseUrl: 'https://vorgio.app',
-        httpClient: new GuzzleClient(['handler' => $stack, 'http_errors' => false]),
-        retry: new RetryPolicy(backoffMs: [0, 0, 0]),
-    );
-
-    add_filter('vorgio_wc_sdk_client', fn () => $client);
-
-    return $history;
-}
-
-/**
- * A problem+json error body in the shape the Vorgio API renders
- * (`App\Exceptions\Handler::problem()`).
- *
- * @param  array<string, mixed>  $extra  Extra problem members, e.g. `errors`
- * @param  array<string, string>  $headers  Extra response headers, e.g. `Retry-After`
- */
-function vorgio_test_problem(int $status, string $title, string $detail, array $extra = [], array $headers = []): Response
-{
-    return new Response(
-        $status,
-        ['Content-Type' => 'application/problem+json'] + $headers,
-        json_encode([
-            'type' => 'https://vorgio.app/problems/'.strtolower(str_replace(' ', '-', $title)),
-            'title' => $title,
-            'status' => $status,
-            'detail' => $detail,
-        ] + $extra, JSON_THROW_ON_ERROR),
-    );
-}
-
-function vorgio_test_checkout_order(int $id, string $paymentMethod = Gateway::ID): WC_OrderStub
-{
-    return new WC_OrderStub(
-        id: $id,
-        paymentMethod: $paymentMethod,
-        email: 'buyer@example.test',
-        firstName: 'Jane',
-        lastName: 'Doe',
-        address1: 'Main 1',
-        postcode: '10115',
-        city: 'Berlin',
-        lineItems: [new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0, id: 21)],
-    );
-}
-
-/**
- * A `201` checkout response in the API's shape (`data` envelope).
- *
- * @param  array<string, mixed>  $invoiceExtra  Extra invoice members, e.g. `url`
- */
-function vorgio_test_checkout_created(array $invoiceExtra = []): Response
-{
-    return new Response(201, ['Content-Type' => 'application/json'], json_encode([
-        'data' => [
-            'client_id' => '0193f7b0-1b8a-7b7d-9ad0-0c7b5b1d5f3e',
-            'invoice' => ['id' => '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b', 'number' => '2026-0042'] + $invoiceExtra,
-            'mail_event_id' => '0193f7b0-3d5e-7f20-9a0b-2c3d4e5f6a7b',
-        ],
-    ], JSON_THROW_ON_ERROR));
-}
-
-/**
- * The `Idempotency-Key` header of the n-th request in `$history`.
- *
- * @param  ArrayObject<int, array<string, mixed>>  $history
- */
-function vorgio_test_idempotency_key(ArrayObject $history, int $index): string
-{
-    return $history[$index]['request']->getHeaderLine('Idempotency-Key');
-}
-
-/**
- * @return array<int, string>
- */
-function vorgio_test_note_texts(WC_OrderStub $order): array
-{
-    return array_map(static fn (array $note): string => (string) $note['fn'], $order->get_notes());
-}
 
 it('stores the invoice from the data envelope and moves the order to on-hold', function () {
     $history = vorgio_test_mock_sdk([
@@ -140,9 +34,10 @@ it('stores the invoice from the data envelope and moves the order to on-hold', f
     $order = vorgio_test_checkout_order(500);
     $order->update_meta_data(CheckoutHandler::META_CHECKOUT_ERROR, 'previous failure');
 
-    (new CheckoutHandler())->handle(500, [], $order);
+    $issued = (new CheckoutHandler())->handle($order);
 
-    expect($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
+    expect($issued)->toBeTrue()
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
         ->and($order->get_status())->toBe('on-hold')
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_NUMBER))->toBe('2026-0042')
@@ -165,12 +60,13 @@ it('marks the order failed and lists the field errors on a validation error', fu
 
     $order = vorgio_test_checkout_order(501);
 
-    (new CheckoutHandler())->handle(501, [], $order);
+    $issued = (new CheckoutHandler())->handle($order);
 
     $reason = 'Validation failed: client.email: The client.email field is required.; '
         .'invoice.positions: The invoice.positions field must have at least 1 items.';
 
-    expect($order->get_status())->toBe('failed')
+    expect($issued)->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe($reason)
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
         ->and(vorgio_test_note_texts($order))->toBe(['Vorgio checkout failed: '.$reason])
@@ -184,7 +80,7 @@ it('marks the order failed and names the retry delay when rate limited', functio
 
     $order = vorgio_test_checkout_order(502);
 
-    (new CheckoutHandler())->handle(502, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     expect($order->get_status())->toBe('failed')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
@@ -202,7 +98,7 @@ it('marks the order failed and carries the status code once the SDK has retried 
 
     $order = vorgio_test_checkout_order(503);
 
-    (new CheckoutHandler())->handle(503, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     expect($order->get_status())->toBe('failed')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
@@ -224,7 +120,7 @@ it('marks the order failed without calling Vorgio when no API token is configure
 
     $order = vorgio_test_checkout_order(504);
 
-    (new CheckoutHandler())->handle(504, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     expect($order->get_status())->toBe('failed')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('Vorgio API token is not configured.')
@@ -236,9 +132,10 @@ it('leaves an order paid with another payment method untouched', function () {
 
     $order = vorgio_test_checkout_order(505, paymentMethod: 'bacs');
 
-    (new CheckoutHandler())->handle(505, [], $order);
+    $issued = (new CheckoutHandler())->handle($order);
 
-    expect($order->get_status())->toBe('pending')
+    expect($issued)->toBeFalse()
+        ->and($order->get_status())->toBe('pending')
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
         ->and($order->get_notes())->toBe([])
@@ -257,7 +154,7 @@ it('generates a UUIDv7 operation id and saves it on the order before calling Vor
         },
     ]);
 
-    (new CheckoutHandler())->handle(510, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     $operationId = $order->get_meta(CheckoutHandler::META_OPERATION_ID);
     $bytes = (string) hex2bin(str_replace('-', '', $operationId));
@@ -272,16 +169,16 @@ it('generates a UUIDv7 operation id and saves it on the order before calling Vor
         ->toBe((new OperationDerivation($operationId))->idempotencyKey('checkout.create'));
 });
 
-it('sends the same Idempotency-Key when the hook fires twice for the same order', function () {
+it('sends the same Idempotency-Key when the same order is processed twice', function () {
     $history = vorgio_test_mock_sdk([vorgio_test_checkout_created(), vorgio_test_checkout_created()]);
 
     $order = vorgio_test_checkout_order(511);
     expect($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe('');
 
     $handler = new CheckoutHandler();
-    $handler->handle(511, [], $order);
+    $handler->handle($order);
     $firstOperationId = $order->get_meta(CheckoutHandler::META_OPERATION_ID);
-    $handler->handle(511, [], $order);
+    $handler->handle($order);
 
     expect($history)->toHaveCount(2)
         ->and(vorgio_test_idempotency_key($history, 0))->not->toBe('')
@@ -289,13 +186,13 @@ it('sends the same Idempotency-Key when the hook fires twice for the same order'
         ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe($firstOperationId);
 });
 
-it('sends a byte-identical body when the hook fires twice for the same order', function () {
+it('sends a byte-identical body when the same order is processed twice', function () {
     $history = vorgio_test_mock_sdk([vorgio_test_checkout_created(), vorgio_test_checkout_created()]);
 
     $order = vorgio_test_checkout_order(514);
     $handler = new CheckoutHandler();
-    $handler->handle(514, [], $order);
-    $handler->handle(514, [], $order);
+    $handler->handle($order);
+    $handler->handle($order);
 
     $firstBody = (string) $history[0]['request']->getBody();
     $positions = json_decode($firstBody, true, flags: JSON_THROW_ON_ERROR)['invoice']['positions'];
@@ -322,7 +219,7 @@ it('reuses an operation id already stored on the order', function () {
         },
     ]);
 
-    (new CheckoutHandler())->handle(512, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     expect($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe($stored)
         ->and($savesBeforeRequest)->toBe(0)
@@ -336,7 +233,7 @@ it('replaces a stored operation id that is not a UUIDv7 instead of failing the c
     $order = vorgio_test_checkout_order(513);
     $order->update_meta_data(CheckoutHandler::META_OPERATION_ID, 'wc-order-513-wc_order_test');
 
-    (new CheckoutHandler())->handle(513, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     $operationId = $order->get_meta(CheckoutHandler::META_OPERATION_ID);
 
@@ -353,7 +250,7 @@ it('stores the invoice url from the response', function () {
 
     $order = vorgio_test_checkout_order(520);
 
-    (new CheckoutHandler())->handle(520, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     expect($order->get_meta(CheckoutHandler::META_INVOICE_URL))
         ->toBe('https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
@@ -366,7 +263,7 @@ it('stores no invoice url when the response has none', function (array $invoiceE
 
     $order = vorgio_test_checkout_order(521);
 
-    (new CheckoutHandler())->handle(521, [], $order);
+    (new CheckoutHandler())->handle($order);
 
     expect($order->get_status())->toBe('on-hold')
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')

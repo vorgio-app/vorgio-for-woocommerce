@@ -19,6 +19,8 @@ class WC_OrderStub
 
     private string $status = 'pending';
 
+    private ?\DateTimeImmutable $datePaid = null;
+
     /** @var array<int, array{type: string, fn: string|null}> */
     private array $notes = [];
 
@@ -273,9 +275,18 @@ class WC_OrderStub
         return $this->paid;
     }
 
+    /**
+     * Like WC_Order::get_date_paid(): set by payment_complete(), null before.
+     */
+    public function get_date_paid(): ?\DateTimeImmutable
+    {
+        return $this->datePaid;
+    }
+
     public function payment_complete(string $transactionId = ''): bool
     {
         $this->paid = true;
+        $this->datePaid = new \DateTimeImmutable();
 
         return true;
     }

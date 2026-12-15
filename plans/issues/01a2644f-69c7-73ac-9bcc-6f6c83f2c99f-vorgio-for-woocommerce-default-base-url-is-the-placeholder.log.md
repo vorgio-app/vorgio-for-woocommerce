@@ -657,3 +657,97 @@ Goal: test invoice url carries `?mode=test`, live url bare; middleware writes a 
 ## Step 7 — approved (2026-12-15)
 
 snagio: ticked
+commit: e76634e
+
+## Step 8 — started (2026-12-15)
+
+base_sha: e76634eb757015943dbd752635332de34ad3e67a
+mode: fresh
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.log.md
+dirty: plans/issues/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f-vorgio-for-woocommerce-default-base-url-is-the-placeholder.md
+
+## Step 8 — implemented (2026-12-15)
+
+base_sha: e76634eb757015943dbd752635332de34ad3e67a
+
+### Changed
+- `src/Gateway.php` — `process_payment()` now calls `CheckoutHandler::handle()` for the order; success → `success` + return URL (no `payment_complete()`), failure / unknown order → `wc_add_notice` error + `failure`. The old read of `_vorgio_checkout_error` written by the hook is gone; docblocks rewritten.
+- `src/Checkout/CheckoutHandler.php` — `register()` (the `woocommerce_checkout_order_processed` hook) removed; `handle(WC_Order $order): bool` (true = issued + on-hold, false = not a Vorgio order or failed → order `failed` with note). Class docblock explains why it must not run before `needs_payment()`.
+- `src/Plugin.php` — no longer registers `CheckoutHandler`; docblock updated.
+- `tests/Unit/GatewayTest.php` — new: process_payment on a pending order calls Vorgio once, on-hold, `is_paid()` false, no paid date; refused checkout → `failure` + notice, order failed; retry after a 429 replays the same `Idempotency-Key` and ends on-hold; unknown order → failure, no call; `Plugin::boot()` registers no `woocommerce_checkout_order_processed` hook. All four behaviour tests failed before the src change (size 0 / arrays not identical / key mismatch / hook present).
+- `tests/Unit/CheckoutHandlerTest.php` — calls the new `handle($order)` signature, asserts its return value (true / false / false for another method); "hook fires twice" titles reworded.
+- `tests/Pest.php` — the SDK mock / order / problem / response helpers moved here from CheckoutHandlerTest so GatewayTest can run alone; `vorgio_wc_test_notices` reset per test.
+- `tests/Stubs/wc-classes.php` — `WC_OrderStub::get_date_paid()`, set by `payment_complete()`.
+- `tests/Stubs/wp-functions.php` — `wc_add_notice()` stub that records notices.
+- `readme.txt` — Unreleased changelog line for the fix (outside the step's Files list; one line, user-visible fix). FAQ "failed + friendly retry message" still holds.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/CheckoutHandlerTest.php → Tests:    22 passed (99 assertions)
+composer stan → [OK] No errors
+composer lint → {"files":[]} (clean)
+```
+Docker shop classic checkout (/classic-checkout/, VORGIO-TEST-1, Pay by invoice) → order 17 `on-hold`, `is_paid()=false`, `date_paid=NULL`, invoice TEST-9; notes: "Vorgio invoice TEST-9 issued and queued for delivery. Order status changed from Pending payment to On hold." plus two mail-send failures (no MTA in Docker); no "Payment complete." note; mini-cart empty afterwards (core `wc_clear_cart_after_payment`); console 0 errors · tree f2b25478185cdfcaeeb16677c4ae3ebcaec49015
+UI walkthrough: deferred to the review's full pass
+tree: f2b25478185cdfcaeeb16677c4ae3ebcaec49015
+
+### Self-critique
+- WooCommerce flow read from the installed source: `WC_Checkout::process_order_payment()` (class-wc-checkout.php:1253) only redirects on `success`, never calls `payment_complete()`; `process_order_without_payment()` (the old path) did. Store API `Checkout.php:755` checks `needs_payment()` with the order `pending` before `process_payment`, so the block checkout issue is unblocked, not blocked.
+- Cart: unlike BACS, the gateway does not empty the cart itself. Core `wc_clear_cart_after_payment` empties it on the order-received page (verified: mini-cart empty after checkout). Kept out to avoid a `WC()` stub; a reviewer may prefer the explicit BACS pattern.
+- Zero-total orders: `needs_payment()` is false, core completes them without calling `process_payment`, so no invoice is issued for a 0 € order (before, the hook issued one). Not reachable in practice — gateways are not offered when the cart needs no payment.
+- `handle()` still checks the payment method and returns false (→ customer notice) for a non-Vorgio order; only reachable if some caller misroutes, kept as a guard against issuing an invoice for another method.
+- Moving helpers into `tests/Pest.php` widens the diff; checked no duplicate function names across tests.
+
+### Pressure-test questions for the reviewer
+1. In the classic checkout, does anything after `process_payment` returning `success` for an `on-hold` order still call `payment_complete()` (e.g. a filter on `woocommerce_payment_successful_result`)? Order 17's notes say no.
+2. Failure path: the order goes `failed`, WC keeps `order_awaiting_payment`; does the second Place-order reuse the same order (and therefore the same operation id) rather than create a new one?
+3. Pay-for-order page (`order-pay`): WC sets the payment method before `process_payment`, so `handle()`'s method check passes — confirm.
+
+## Step 8 — reviewed (2026-12-15)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- bug · M · `src/Checkout/LineItemMapper.php:58` — position ids derive from the WC item id (`wc-item:<id>`), but a resumed classic checkout (`WC_Checkout::create_order`, `woocommerce_resume_order` → `$order->remove_order_items()`) recreates the line items with new ids, so a retry after a failure whose first request did reach Vorgio (timeout / 5xx after commit) sends a different body under the same `Idempotency-Key`; predates this step (the old hook ran on the resumed order the same way); in the walkthrough the first attempt never reached the server, so the retry succeeded — over budget, needs a design choice (derive from product id + position index, or reuse the stored body)
+
+### Checked
+Goal and every bullet true: `process_payment()` calls `CheckoutHandler::handle()`, hook registration gone (`Plugin::boot()`, test pins it), success → on-hold + return URL, no `payment_complete()`; failure → `failed` + note + `failure` + notice; retry replays the operation id · `vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/CheckoutHandlerTest.php` → 22 passed (99 assertions) (run myself) · `composer stan` → [OK] No errors · `composer lint` → `{"files":[]}` · Docker classic checkout: implementer's order 17 (logged, tree match) plus my own walkthrough below (order 18) · conventions: Non-negotiables (one order one invoice: replay verified live; no secrets in notes/logs), Framework correctness (`wc_add_notice`, hooks in `boot()`, strict_types), Tests & hygiene (stubs extended: `get_date_paid`, `wc_add_notice`; responses in `data` envelope), Static analysis · self-critique: WC flow claim verified in `class-wc-checkout.php:1253-1300` (no `payment_complete()` on `success`); cart cleared by core on order-received (verified: mini-cart badge empty); zero-total and method-guard notes accepted; helper move to `tests/Pest.php` has no duplicate names (suite green) · readme changelog line is outside Files but is the user-visible note for this fix, FAQ "failed + retry message" still holds; README.md / readme.txt "on-hold" wording now true · no leftover reader of the old `_vorgio_checkout_error` gate in `process_payment` · walkthrough: full pass, Playwright MCP (probe fresh)
+
+### Answers to the pressure-test questions
+1. No. `WC_Checkout::process_order_payment()` (class-wc-checkout.php:1253) only applies `woocommerce_payment_successful_result` and redirects; `process_order_without_payment()` is not reached because the order is `pending` at `needs_payment()`. No plugin in `wp-content/plugins` other than WooCommerce (and this plugin's stale `build/` / `dist/` copies) hooks that filter. Live: order 18 `on-hold`, `is_paid()=false`, `date_paid=NULL`, no "Payment complete." note.
+2. Yes. `process_order_payment()` stores `order_awaiting_payment` before `process_payment`; `create_order()` (class-wc-checkout.php:419-446) resumes that order when the cart hash matches and the status is `pending`/`failed`. Live: failure then a second Place order both used order 18 with the same `_vorgio_operation_id` 01a27a8e-e131-7122-87e7-f32c436ed8d8. Caveat: the resume recreates line items (see Carry forward).
+3. Yes. `class-wc-form-handler.php:606-613`: `$order->set_payment_method($payment_method); $order->save();` then `process_payment($order_id)`, so `handle()`'s `get_payment_method() === Gateway::ID` check passes.
+
+#### UI walkthrough — classic checkout (full pass)
+Tier: Playwright MCP (declared, probe fresh). Failure induced by temporarily setting the gateway's `api_base_url` to `http://host.docker.internal:9` (closed port) via WP-CLI, restored to `http://host.docker.internal:8000` right after the failed attempt.
+
+Inventory (template = core `[woocommerce_checkout]`; the gateway adds one radio, `has_fields = false`): billing fields, order notes, payment-method radio (only `vorgio: Pay by invoice` offered), "Place order", coupon / login toggles (core), header/footer links (navigation).
+
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Place order" with Vorgio unreachable (class 1: failure keeps the customer on the form) | order placed, or an error and the entered data kept | WT-r8q41 (order notes) | notice "We could not issue your invoice. Please try again or contact us if the problem persists."; order notes still `WT-r8q41`, first name `Wanda`; order 18 `failed`, `is_paid()=false`, note "Vorgio checkout failed: Could not reach Vorgio at http://host.docker.internal:9/api/v1/checkouts: cURL error 7 …" | /classic-checkout/ | ✓ |
+| "Place order" retry after restoring the URL | order placed | WT-r8q41 | same order 18 resumed, `on-hold`, `is_paid()=false`, `date_paid=NULL`, invoice TEST-10, same operation id, `_vorgio_checkout_error` cleared, customer note `WT-r8q41`; notes: "Vorgio invoice TEST-10 issued and queued for delivery. Order status changed from Failed to On hold." — no "Payment complete."; mini-cart badge empty | /checkout/order-received/18/?key=wc_order_2B6RCHXDiw3Xm | ✓ |
+| "Pay by invoice" radio | selects Vorgio | — | checked; only method offered | /classic-checkout/ | ✓ |
+| coupon / login toggles, header/footer links | core navigation | — | inventory only, unchanged by this step | — | to-verify |
+
+Console: `[LOG] JQMIGRATE: Migrate is installed, version 3.6.0` (×3); `[INFO] [WooCommerce] Dependency detection enabled. Warnings will be shown for scripts that access wc.* globals without proper dependencies.` on the order-received page. No errors.
+Divergence: the failed attempt sent the "Failed order" admin mail twice (two "failed to send" notes around the one failure note; core mail hooks, no MTA in Docker) — predicted one; harmless, core behaviour on `failed`. Also: the order-received page is `/checkout/order-received/…` (the block checkout page), not under `/classic-checkout/`, because `get_return_url()` uses the shop's checkout page.
+
+## Step 8 — approved (2026-12-15)
+
+snagio: ticked

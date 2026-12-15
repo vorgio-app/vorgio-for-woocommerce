@@ -15,13 +15,15 @@ use Vorgio\WooCommerce\Support\SdkFactory;
 use WC_Order;
 
 /**
- * Hooks `woocommerce_checkout_order_processed` to call Vorgio when an
- * order is placed against the {@see Gateway}. Stashes the resulting Vorgio
- * invoice ID + number on order meta and moves the order to `on-hold`.
+ * Issues the Vorgio invoice for an order placed against the {@see Gateway}.
+ * Called from {@see Gateway::process_payment()}, the one point both the
+ * classic and the block checkout pass through. Stashes the resulting Vorgio
+ * invoice ID + number on order meta and moves the order to `on-hold`; a
+ * failure moves it to `failed` with a note.
  *
- * The hook fires *after* the order row is persisted but *before*
- * `process_payment()` returns, which means a thrown exception here causes
- * the customer-facing checkout to fail cleanly.
+ * It must not run earlier (e.g. on `woocommerce_checkout_order_processed`):
+ * an order that is no longer `pending` when WooCommerce asks
+ * `needs_payment()` is completed without payment, i.e. marked paid.
  */
 final class CheckoutHandler
 {
@@ -35,30 +37,22 @@ final class CheckoutHandler
     /** Canonical UUIDv7: version nibble 7, RFC 9562 variant (10xx). */
     private const UUID_V7_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i';
 
-    public function register(): void
-    {
-        add_action('woocommerce_checkout_order_processed', [$this, 'handle'], 20, 3);
-    }
-
     /**
-     * @param  array<string, mixed>  $posted_data
+     * @return bool true once the invoice is issued and the order is `on-hold`;
+     *              false when the order is not a Vorgio order or the checkout
+     *              failed (the order is then `failed` with a note)
      */
-    public function handle(int $orderId, array $posted_data, mixed $order): void
+    public function handle(WC_Order $order): bool
     {
-        $order = $order instanceof WC_Order ? $order : wc_get_order($orderId);
-        if (! $order instanceof WC_Order) {
-            return;
-        }
-
         if ($order->get_payment_method() !== Gateway::ID) {
-            return;
+            return false;
         }
 
         $client = SdkFactory::client();
         if ($client === null) {
             $this->markFailed($order, __('Vorgio API token is not configured.', 'vorgio-for-woocommerce'));
 
-            return;
+            return false;
         }
 
         // The operation id comes first: the payload's position ids derive from it.
@@ -71,7 +65,7 @@ final class CheckoutHandler
         } catch (VorgioValidationException $e) {
             $this->markFailed($order, $this->formatValidationErrors($e), $e);
 
-            return;
+            return false;
         } catch (VorgioRateLimitedException $e) {
             $this->markFailed(
                 $order,
@@ -79,7 +73,7 @@ final class CheckoutHandler
                 $e,
             );
 
-            return;
+            return false;
         } catch (VorgioApiException $e) {
             $this->markFailed(
                 $order,
@@ -87,11 +81,11 @@ final class CheckoutHandler
                 $e,
             );
 
-            return;
+            return false;
         } catch (VorgioException $e) {
             $this->markFailed($order, $e->getMessage(), $e);
 
-            return;
+            return false;
         }
 
         // The API wraps the result in `data`: {data: {client_id, invoice: {…}, mail_event_id}}.
@@ -105,7 +99,7 @@ final class CheckoutHandler
         if ($invoiceId === '') {
             $this->markFailed($order, __('Vorgio response did not include an invoice ID.', 'vorgio-for-woocommerce'));
 
-            return;
+            return false;
         }
 
         $order->update_meta_data(self::META_INVOICE_ID, $invoiceId);
@@ -133,13 +127,15 @@ final class CheckoutHandler
             'invoice_id' => $invoiceId,
             'invoice_number' => $invoiceNumber,
         ]);
+
+        return true;
     }
 
     /**
      * The order's Vorgio operation id: read from order meta, or generated as
-     * a fresh UUIDv7 and saved before any request goes out, so a hook re-fire
-     * or a crash mid-request replays the same `Idempotency-Key` instead of
-     * creating a second invoice.
+     * a fresh UUIDv7 and saved before any request goes out, so a customer
+     * retry after a failure or a crash mid-request replays the same
+     * `Idempotency-Key` instead of creating a second invoice.
      *
      * A stored value that is not a UUIDv7 can never have reached the API (the
      * SDK refuses it before sending), so it is replaced rather than reused.

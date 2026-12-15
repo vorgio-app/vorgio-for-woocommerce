@@ -51,6 +51,7 @@ The order is held with status `failed` and a structured note describing the erro
 
 * Fix: the Vorgio base URL now defaults to `https://vorgio.app`; an empty setting falls back to it as well. Earlier versions defaulted to a placeholder host that does not exist.
 * Fix: the "View in Vorgio" link on the order screen now opens the invoice in Vorgio. It uses the invoice link Vorgio sends at checkout and with the `invoice.sent` / `invoice.paid` webhooks, so existing orders get it with their next webhook. Orders without such a link show the invoice number and no link.
+* Fix: a Vorgio order now stays unpaid and on-hold after checkout. Earlier versions let WooCommerce mark it paid ("Payment complete") at once, which moved it to processing before the invoice was sent or paid.
 
 = 0.1.0 =
 

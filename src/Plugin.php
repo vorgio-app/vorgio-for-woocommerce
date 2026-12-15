@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Vorgio\WooCommerce;
 
 use Vorgio\WooCommerce\Admin\OrderAdmin;
-use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Webhook\WebhookController;
 
 /**
- * Boot orchestrator. Wires gateway registration, checkout hook,
- * webhook REST route, and order-admin meta box once WooCommerce is loaded.
+ * Boot orchestrator. Wires gateway registration, webhook REST route, and
+ * order-admin meta box once WooCommerce is loaded. The invoice is issued by
+ * the gateway itself ({@see Gateway::process_payment()}), not by a hook.
  */
 final class Plugin
 {
@@ -32,7 +32,6 @@ final class Plugin
 
         add_filter('woocommerce_payment_gateways', [$this, 'registerGateway']);
 
-        (new CheckoutHandler())->register();
         (new WebhookController())->register();
         (new OrderAdmin())->register();
     }

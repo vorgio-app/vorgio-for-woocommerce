@@ -4,19 +4,16 @@ declare(strict_types=1);
 
 namespace Vorgio\WooCommerce;
 
+use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Support\SdkFactory;
 use WC_Order;
 use WC_Payment_Gateway;
 
 /**
- * "Pay by invoice (Vorgio)" — a WC_Payment_Gateway that defers actual
- * invoice issuance to the {@see Checkout\CheckoutHandler} hook on
- * `woocommerce_checkout_order_processed`.
- *
- * The gateway itself just collects merchant configuration (token, webhook
- * secret, fulfilment trigger, default language, optional sender override)
- * and returns a `success` result that points the customer at the
- * `order-received` page.
+ * "Pay by invoice (Vorgio)" — a WC_Payment_Gateway that collects merchant
+ * configuration (token, webhook secret, fulfilment trigger, default
+ * language, optional sender override) and issues the Vorgio invoice in
+ * {@see self::process_payment()} through {@see CheckoutHandler}.
  */
 class Gateway extends WC_Payment_Gateway
 {
@@ -167,26 +164,20 @@ class Gateway extends WC_Payment_Gateway
     }
 
     /**
-     * Customer-facing process. The actual API call happens later in
-     * {@see Checkout\CheckoutHandler} on `woocommerce_checkout_order_processed`,
-     * because that hook fires inside the checkout transaction with the order
-     * already persisted, which is what we need to attach the Vorgio invoice
-     * ID to as order meta.
+     * Issues the Vorgio invoice and leaves the order unpaid `on-hold`.
+     *
+     * WooCommerce calls this for a `pending` / `failed` order from the classic
+     * checkout, the Store API (block checkout) and the pay-for-order page, and
+     * does not mark the order paid on `success`; only the `invoice.paid`
+     * webhook does that. A retry after a failure replays the stored operation
+     * id, so it never creates a second invoice.
      *
      * @return array{result: string, redirect: string}
      */
     public function process_payment($order_id)
     {
         $order = wc_get_order($order_id);
-        if (! $order instanceof WC_Order) {
-            return [
-                'result' => 'failure',
-                'redirect' => '',
-            ];
-        }
-
-        $error = $order->get_meta('_vorgio_checkout_error', true);
-        if (is_string($error) && $error !== '') {
+        if (! $order instanceof WC_Order || ! (new CheckoutHandler())->handle($order)) {
             wc_add_notice(
                 __('We could not issue your invoice. Please try again or contact us if the problem persists.', 'vorgio-for-woocommerce'),
                 'error',

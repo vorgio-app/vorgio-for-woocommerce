@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Gateway;
+use Vorgio\WooCommerce\Plugin;
 
 it('exposes the expected form-field keys', function () {
     $gateway = new Gateway();
@@ -32,4 +34,78 @@ it('reports unavailable when the api token is empty', function () {
     $gateway->enabled = 'yes';
 
     expect($gateway->is_available())->toBeFalse();
+});
+
+it('issues the invoice in process_payment and leaves the order unpaid on-hold', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_checkout_order(600);
+
+    $result = (new Gateway())->process_payment(600);
+
+    expect($result)->toBe([
+        'result' => 'success',
+        'redirect' => 'https://example.test/checkout/order-received/',
+    ])
+        ->and($history)->toHaveCount(1)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_date_paid())->toBeNull()
+        ->and($GLOBALS['vorgio_wc_test_notices'])->toBe([]);
+});
+
+it('returns failure with the customer notice and fails the order when Vorgio refuses the checkout', function () {
+    vorgio_test_mock_sdk([
+        vorgio_test_problem(422, 'Validation failed', 'The client.email field is required.', [
+            'errors' => ['client.email' => ['The client.email field is required.']],
+        ]),
+    ]);
+    $order = vorgio_test_checkout_order(601);
+
+    $result = (new Gateway())->process_payment(601);
+
+    expect($result)->toBe(['result' => 'failure', 'redirect' => ''])
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))
+        ->toBe('Validation failed: client.email: The client.email field is required.')
+        ->and($order->is_paid())->toBeFalse()
+        ->and($GLOBALS['vorgio_wc_test_notices'])->toBe([[
+            'type' => 'error',
+            'message' => 'We could not issue your invoice. Please try again or contact us if the problem persists.',
+        ]]);
+});
+
+it('replays the same Idempotency-Key when the customer retries after a failure', function () {
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_problem(429, 'Too Many Requests', 'Rate limit exceeded.', [], ['Retry-After' => '1']),
+        vorgio_test_checkout_created(),
+    ]);
+    $order = vorgio_test_checkout_order(602);
+    $gateway = new Gateway();
+
+    $first = $gateway->process_payment(602);
+    $retry = $gateway->process_payment(602);
+
+    expect($first['result'])->toBe('failure')
+        ->and($retry['result'])->toBe('success')
+        ->and($history)->toHaveCount(2)
+        ->and(vorgio_test_idempotency_key($history, 0))->not->toBe('')
+        ->and(vorgio_test_idempotency_key($history, 1))->toBe(vorgio_test_idempotency_key($history, 0))
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
+        ->and($order->is_paid())->toBeFalse();
+});
+
+it('returns failure without calling Vorgio for an unknown order', function () {
+    $history = vorgio_test_mock_sdk([]);
+
+    expect((new Gateway())->process_payment(699))->toBe(['result' => 'failure', 'redirect' => ''])
+        ->and($history)->toHaveCount(0);
+});
+
+it('registers no woocommerce_checkout_order_processed hook', function () {
+    Plugin::instance()->boot();
+
+    expect($GLOBALS['vorgio_wc_test_actions'])->not->toHaveKey('woocommerce_checkout_order_processed')
+        ->and($GLOBALS['vorgio_wc_test_filters'])->toHaveKey('woocommerce_payment_gateways');
 });
