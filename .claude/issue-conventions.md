@@ -54,16 +54,44 @@
   order admin panel (`Admin\OrderAdmin`) and the block-checkout payment method
   script. Texts are translated in `languages/` (German: formal "Sie"); a new or
   changed string updates the `.pot` and `de_DE` files.
-- No automated browser check in this repo: the plugin needs a WordPress install.
-  Behaviour is proven by unit tests against `tests/Stubs` and by the release smoke
-  test on a real shop.
+- Behaviour is proven by unit tests against `tests/Stubs`; a step that changes one of
+  the surfaces below also gets its walkthrough in the local Docker shop
+  (`## UI walkthrough`). The release smoke test on a real shop stays separate.
 
 ## UI walkthrough
 
-- Browser tooling: none
-- Boot: none
-- Base URL / login: none
-- Surfaces: none — every step is `Walkthrough: none`
+Protocol: `.claude/ui-walkthrough.md`. Host-specific inputs:
+
+- **Browser tooling:** Playwright MCP (registered in `.mcp.json` as `playwright`):
+  `mcp__playwright__browser_navigate` / `_click` / `_type` / `_fill_form` /
+  `_snapshot` / `_evaluate` / `_console_messages` / `_press_key` / `_wait_for`.
+  `browser_snapshot` is the default read. Snapshots land in `.playwright-mcp/`
+  (gitignored).
+- **Boot:** `bin/wp-env.sh up` — Docker (WordPress on PHP 8.2, MariaDB, WP-CLI),
+  idempotent: installs WordPress and WooCommerce, configures a German EUR store,
+  creates the product `VORGIO-TEST-1` (19,99 €), a classic-checkout page and the
+  gateway settings from `.env` (`VORGIO_WC_API_TOKEN`, a **test-mode** token of the
+  local app's team `studio-becker`; optional `VORGIO_WC_WEBHOOK_SECRET`,
+  `VORGIO_WC_BASE_URL`). The plugin dir is this checkout, mounted read-only, so
+  changes show on reload; `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce
+  bin/wp-env.sh up` runs the scoped build instead. A checkout needs the local app:
+  `php artisan serve` in `../vorgio-app` (reached from the container as
+  `http://host.docker.internal:8000`); for an app-side change, check out the issue's
+  app branch there and run `php artisan migrate:status` first. WP-CLI:
+  `bin/wp-env.sh wp …`; PHP errors: `bin/wp-env.sh logs`. Stop the stack when done:
+  `bin/wp-env.sh down` (keeps data; `reset` wipes it).
+- **Base URL / login:** shop `http://localhost:8080`, admin
+  `http://localhost:8080/wp-admin` as `admin` / `password`. The local app's invoices:
+  `http://localhost:8000/studio-becker/invoices/…`, `dev@example.com` / `password`,
+  switch the topbar mode to **Test** to see test-mode invoices.
+- **Surfaces:**
+
+  | surface | url | role | how to open |
+  |---|---|---|---|
+  | gateway settings | `/wp-admin/admin.php?page=wc-settings&tab=checkout&section=vorgio` | admin | routed; fields from `Gateway::init_form_fields()`, "Save changes" at the bottom; WooCommerce writes every field's default on save |
+  | block checkout | `/checkout/` | guest | add `VORGIO-TEST-1` to the cart (`/?add-to-cart=<product id>`, id via `bin/wp-env.sh wp wc product list --user=admin --sku=VORGIO-TEST-1 --field=id`), then open; pick "Pay by invoice (Vorgio)" |
+  | classic checkout | `/classic-checkout/` | guest | same cart, shortcode `[woocommerce_checkout]` |
+  | order edit screen, "Vorgio invoice" panel | `/wp-admin/admin.php?page=wc-orders&action=edit&id=<order id>` (HPOS, the default) | admin | from WooCommerce → Orders; the panel (`Admin\OrderAdmin`) sits under the billing address, only on orders paid with the Vorgio gateway |
 
 ## Tests & hygiene
 

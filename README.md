@@ -23,6 +23,21 @@ The plugin bundles the [`vorgio-app/vorgio-php`](https://github.com/vorgio-app/v
 
 For local development the unscoped vendor is used. Scoping only happens at build time.
 
+### Local WordPress
+
+A Docker stack runs WordPress + WooCommerce with this checkout as the plugin:
+
+```bash
+bin/wp-env.sh up        # boot and provision (safe to re-run)
+bin/wp-env.sh wp …      # WP-CLI, e.g. bin/wp-env.sh wp plugin list
+bin/wp-env.sh logs      # follow wp-content/debug.log
+bin/wp-env.sh down      # stop, keep data (reset: wipe it)
+```
+
+Shop at <http://localhost:8080>, admin at <http://localhost:8080/wp-admin> (`admin` / `password`). The script installs WooCommerce, sets up a German EUR store with the test product `VORGIO-TEST-1` and a classic-checkout page next to the block checkout, and enables the gateway.
+
+To place orders, put a **test-mode** API token from a local Vorgio app (preset "Shop-Checkout") into `.env` as `VORGIO_WC_API_TOKEN=…` and run `bin/wp-env.sh gateway`. The gateway talks to `http://host.docker.internal:8000` (override with `VORGIO_WC_BASE_URL`), so run the app with `php artisan serve`. `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up` runs the scoped build from `composer build` instead of the source tree.
+
 ## Project layout
 
 ```
