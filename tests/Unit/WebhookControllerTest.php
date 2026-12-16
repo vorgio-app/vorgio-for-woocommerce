@@ -603,7 +603,7 @@ it('ignores an unhandled event type for an order without notes', function () {
         ->and($order->get_saved_meta())->toBe([]);
 });
 
-const VORGIO_TEST_CANCELLED_NOTE = 'Vorgio invoice %s was cancelled.';
+const VORGIO_TEST_WEBHOOK_CANCELLED_NOTE = 'Vorgio invoice %s was cancelled.';
 
 /**
  * An `invoice.cancelled` payload in the server's shape: the original
@@ -649,7 +649,7 @@ it('cancels a waiting order on invoice.cancelled for its own invoice', function 
 
     expect($response->get_status())->toBe(200)
         ->and($order->get_status())->toBe('cancelled')
-        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => sprintf(VORGIO_TEST_CANCELLED_NOTE, '2026-0350')]])
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => sprintf(VORGIO_TEST_WEBHOOK_CANCELLED_NOTE, '2026-0350')]])
         ->and($order->get_saved_meta())->toHaveCount(1)
         ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.cancelled']);
 })->with(['on-hold', 'pending']);
@@ -667,7 +667,7 @@ it('only notes invoice.cancelled on an order past waiting for payment', function
     expect($response->get_status())->toBe(200)
         ->and($order->get_status())->toBe($status)
         ->and($order->is_paid())->toBeFalse()
-        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_CANCELLED_NOTE, '2026-0351')]])
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_WEBHOOK_CANCELLED_NOTE, '2026-0351')]])
         ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.cancelled']);
 })->with(['processing', 'completed', 'cancelled', 'failed']);
 
@@ -702,7 +702,7 @@ it('cancels once and notes once when an invoice.cancelled delivery is repeated',
     expect($first->get_status())->toBe(200)
         ->and($repeat->get_status())->toBe(200)
         ->and($order->get_status())->toBe('on-hold')
-        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => sprintf(VORGIO_TEST_CANCELLED_NOTE, '2026-0353')]])
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => sprintf(VORGIO_TEST_WEBHOOK_CANCELLED_NOTE, '2026-0353')]])
         ->and($order->get_saved_meta())->toHaveCount(1);
 });
 

@@ -217,3 +217,75 @@ Planning signal: none
 - `composer build`: ZIP built; its scoped autoloader loads and carries the new handler.
 - Static analysis: `composer stan` → `[OK] No errors`.
 - Deploy task: `deploy/pending/01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-tell-merchants-to-subscribe-their-webhook-endpoint-to.md` (manual).
+
+## Full suite (2026-12-16)
+
+- **Result:** RED — `composer test`: 7 failed, 148 passed. All 7 in `WebhookControllerTest` (invoice.cancelled tests): the global test constant `VORGIO_TEST_CANCELLED_NOTE` (added in step 1, `tests/Unit/WebhookControllerTest.php:606`) collides with the one in `tests/Unit/OrphanReconcilerTest.php:87`; in the full run the orphan test's value wins. Caused by this issue → fix step 3.
+
+## Step 3 — started (2026-12-16)
+
+base_sha: 3d2f872df4de524b4318605c04b6e81d2128fb2b
+mode: fresh
+dirty: plans/issues/01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-vorgio-for-woocommerce-react-to-invoice-cancelled-and.log.md
+dirty: plans/issues/01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-vorgio-for-woocommerce-react-to-invoice-cancelled-and.md
+
+## Step 3 — implemented (2026-12-16)
+
+base_sha: 3d2f872df4de524b4318605c04b6e81d2128fb2b
+
+### Changed
+- `tests/Unit/WebhookControllerTest.php` — renamed the global `VORGIO_TEST_CANCELLED_NOTE` ('Vorgio invoice %s was cancelled.') to `VORGIO_TEST_WEBHOOK_CANCELLED_NOTE` at its definition (l. 606) and its three uses (l. 652, 670, 705); `OrphanReconcilerTest.php` keeps its own constant of the old name. No production code.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+before the rename: vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/WebhookControllerTest.php → Tests:    7 failed, 57 passed (272 assertions)
+vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/WebhookControllerTest.php → Tests:    64 passed (281 assertions)
+grep -rhn "^const VORGIO_TEST_" tests | sed 's/ =.*//' | sort | uniq -d → (no output)
+grep -rh "^const \|^ *define(" tests | sed 's/ =.*//;s/,.*//' | sort | uniq -d → (no output)
+grep -rh "^function " tests | sed 's/(.*//' | sort | uniq -d → (no output)
+composer lint → "files":[] (clean)
+composer stan → [OK] No errors
+```
+tree: cb27ea5554efd58d22d6358dc997d315c7651ed0
+
+### Self-critique
+- The plan's grep uses `-n`, so each line starts with its line number and `uniq -d` can never match two definitions in different places: it printed nothing even **before** the rename. I ran it as written and added the same check without `-n` (and covering every top-level `const` / `define(`, plus global `function` names). Before the rename that check printed `const VORGIO_TEST_CANCELLED_NOTE`; after it, nothing.
+- Global test functions need no check of this kind in practice: a duplicate would be a fatal redeclare error, not a silent override, but the grep confirms there is none.
+- Considered renaming the orphan test's constant instead; rejected, the plan names the webhook file only, and the orphan test's value already won in the full run.
+
+### Pressure-test questions for the reviewer
+1. Does the combined two-file run fail on `3d2f872df4de524b4318605c04b6e81d2128fb2b` (7 failed) and pass on this tree?
+2. Is there any other top-level `const` in `tests/` (outside the `VORGIO_TEST_` prefix) that clashes — the `-n`-free grep says no.
+
+## Step 3 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `VORGIO_TEST_CANCELLED_NOTE` renamed to `VORGIO_TEST_WEBHOOK_CANCELLED_NOTE` at its definition and all three uses in `tests/Unit/WebhookControllerTest.php`; no old-name reference left in that file (the only remaining ones are `OrphanReconcilerTest.php:87,122`, its own) · tree MATCH, fast Verify re-run anyway: base file restored temporarily → `vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/WebhookControllerTest.php` → 7 failed, 57 passed; current tree → 64 passed (281 assertions), also in reverse file order → 64 passed · plan's duplicate grep (`grep -rh "^const VORGIO_TEST_" tests | sed 's/ =.*//' | sort | uniq -d`) → no output; broader checks over all top-level `const` / `define(` (indent-tolerant) and global `function` names → no output · `composer lint` → `"files":[]` · `composer stan` → `[OK] No errors` · conventions: Non-negotiables (no production code touched), Tests & hygiene, Static analysis · scope: only the test file plus plan/log housekeeping · self-critique: the claim that "the plan's grep uses `-n`" is inaccurate — the step block's grep is `grep -rh` without `-n`; only the implementer's own logged first run added `-n`. Harmless, since the `-n`-free checks were run as well and I re-ran the plan's exact command · walkthrough n/a (`none`).
+
+### Answers to the pressure-test questions
+1. Yes. With the file at `3d2f872` the combined two-file run gives `7 failed, 57 passed (272 assertions)`; on this tree it gives `64 passed (281 assertions)`, in either file order.
+2. No. Running `grep -rhoE "^\s*(const|define\()\s*'?[A-Z_]+" tests` and normalising, then `sort | uniq -d`, prints nothing. Duplicated global `function` names: none.
+
+## Step 3 — approved (2026-12-16)
+
+snagio: ticked

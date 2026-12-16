@@ -59,3 +59,12 @@
 - **Review hardest:** the docs state exactly the implemented behaviour — `on-hold`/`pending` only, note-only otherwise, private notes — and the German reads natively (Stornorechnung, Zahlungserinnerung).
 - **Risks:** vorgio-app may have unrelated uncommitted work; commit only the two doc files there.
 - **Walkthrough:** none
+
+### Step 3 — Give the webhook tests' cancel-note constant a name of its own, so the full suite is green — ✅ done
+
+- **Goal:** `composer test` no longer fails 7 `invoice.cancelled` tests. `tests/Unit/WebhookControllerTest.php:606` defines the global `VORGIO_TEST_CANCELLED_NOTE`, which `tests/Unit/OrphanReconcilerTest.php:87` already defines with another text; in the full run the orphan test's value wins. Rename the webhook file's constant (e.g. `VORGIO_TEST_WEBHOOK_CANCELLED_NOTE`) and every use of it; check every other `const VORGIO_TEST_*` in `tests/` for the same clash (`grep -rh "^const VORGIO_TEST_" tests | sed 's/ =.*//' | sort | uniq -d` must print nothing).
+- **Files:** `tests/Unit/WebhookControllerTest.php` — the constant and its uses. No production code.
+- **Verify:** `vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/WebhookControllerTest.php` — both files in one run, all green (that run reproduces the clash); the duplicate-name grep above prints nothing; `composer lint` clean.
+- **Review hardest:** that the combined run really failed before the rename (load order) and passes after, and that no other duplicated `VORGIO_TEST_*` constant or global test helper function remains.
+- **Risks:** none outside the test file.
+- **Walkthrough:** none
