@@ -319,3 +319,88 @@ Goal: `index()` filters by `metadata[<key>]=<value>` (AND per key), key whitelis
 ## Step 3 — approved (2026-12-16)
 
 snagio: ticked
+commit: 7f7d086
+
+## Step 4 — started (2026-12-16)
+
+base_sha: 7f7d0863847be3da90e59bd495ac30b027765988
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+
+## Step 4 — implemented (2026-12-16)
+
+base_sha: 7f7d086 (plugin repo; no plugin file changed) · vorgio-app base c24702c on branch issue/01a27ad0-d703-732c-b781-28952d6e0689 (uncommitted) · vorgio-php: new branch issue/01a27ad0-d703-732c-b781-28952d6e0689 taken from issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f at 5c68851 (uncommitted)
+
+### Changed
+- `../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php` — `cancel()` accepts `invoices:write` OR `invoices:cancel`; docblock says the narrow ability grants this endpoint only
+- `../vorgio-app/app/Livewire/Teams/ApiTokens.php` — `invoices:cancel` in `availableAbilities()` (so the create validator accepts it and the checkbox grid shows it) and in the `shop-checkout` preset; preset docblock explains why
+- `../vorgio-app/tests/Feature/Api/V1/CancelInvoiceApiTest.php` — 4 tests: cancel-only token cancels (201, Storno points at the original); cancel-only token on a draft → 422 and no Storno (same rules as write); cancel-only token → 403 on PATCH and DELETE, invoice still there; token with `invoices:read`+`invoices:mark-paid` → 403 on cancel, no Storno
+- `../vorgio-app/tests/Feature/Livewire/Teams/ApiTokensPresetsTest.php` — preset assertion includes `invoices:cancel`; new test: checkbox rendered, a token minted from the preset stores the ability (proves the validator's `in:` list accepts it)
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/02-getting-started.md` — bullet for `invoices:cancel`, "four" → "five" abilities
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/13-test-mode.md` — preset table lists `invoices:cancel`
+- `../vorgio-app/.scribe/endpoints{,.cache}/01.yaml`, `public/api-reference/{index.html,openapi.yaml,collection.json}` — regenerated with `APP_URL=https://vorgio.app php artisan scribe:generate`; diff only the cancel description
+- `../vorgio-php/CHANGELOG.md` — `[Unreleased]` "Server:" note: metadata filter on `GET /v1/invoices` (Step 3) and `invoices:cancel` + preset; existing tokens must be re-issued
+
+`lang/{de,en}.json` unchanged: the token page labels every ability checkbox with its raw code (`:label="$ability"`), none of the nine existing abilities has a translation, so there was no EN/DE label to add. `php artisan prezet:index --fresh` ran; the regenerated `public/prezet_sitemap.xml` (date churn, 104 lines) was restored, the sitemap is regenerated in its own chore commit at reconcile.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- debt · S · `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/{01-overview,02-getting-started,08-error-reference,10-woocommerce,12-going-live}.md` — docs call the preset "Payment-provider integration"; the UI calls it "Shop checkout (one-shot)" / "Shop-Checkout (einmalig)" — unrelated to this step, 5 pages × 2 languages
+
+### Verification
+```
+cd ../vorgio-app && php artisan test tests/Feature/Api/V1/CancelInvoiceApiTest.php → {"tool":"pest","result":"passed","tests":8,"passed":8,"assertions":23}
+php artisan test tests/Feature/Api/V1/AbilityDenialTest.php → {"tool":"pest","result":"passed","tests":2,"passed":2,"assertions":3}
+php artisan test tests/Feature/LocaleParityTest.php → {"tool":"pest","result":"passed","tests":2,"passed":2,"assertions":27}
+php artisan test tests/Feature/Livewire/Teams/ApiTokensPresetsTest.php → {"tool":"pest","result":"passed","tests":5,"passed":5,"assertions":8}   (added: the preset test file this step changes)
+vendor/bin/pint --dirty --format agent → {"tool":"pint","result":"passed"}
+vendor/bin/phpstan analyse app/Http/Controllers/Api/V1/InvoiceController.php app/Livewire/Teams/ApiTokens.php --memory-limit=2G --no-progress → {"tool":"phpstan","result":"passed","errors":0}
+composer stan (plugin, whole project) → [OK] No errors
+```
+tree: 0bdeac8151fef97b9cafd346b940022afa0bc35c (plugin repo only — it does not cover the sibling repos; all app checks above ran on the final app state, after the Scribe regeneration and sitemap restore)
+
+### Self-critique
+- Considered a `TokenAbility` constant/enum for the strings; rejected — every other site uses string literals, one new literal does not justify a refactor.
+- Considered labelling abilities in lang files as the plan says; rejected — no ability has a label today, adding one for a single code would be inconsistent (see note under Changed).
+- `invoices:cancel` is checked only in `cancel()`; every other `tokenCan('invoices:write')` site (store/update/destroy/stopRecurring/changeCycle/accept requests) is untouched, so it grants nothing else. Sanctum's `tokenCan` matches exact strings (or `*`), no prefix matching.
+- Least sure: whether the reviewer wants `config/vorgio.php` `required_abilities` touched — I left it, it lists the SaaS-billing flow's abilities, which uses `invoices:write` already.
+
+### Pressure-test questions for the reviewer
+1. Does any route other than `POST /v1/invoices/{id}/cancel` let an `invoices:cancel`-only token through (grep `tokenCan(` in app/)?
+2. Does a cancel via the narrow ability follow the same `CancelInvoice` rules (draft/offer/Storno/already-cancelled → 422)? The draft case is tested; the rest share the same code path.
+3. Is the CHANGELOG wording right that existing tokens need re-issuing (the token page has no edit action)?
+
+## Step 4 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- debt · S · `../vorgio-app/README.md:124` — the "Public REST API" ability table lists neither `/invoices/{id}/cancel` (`invoices:write` or `invoices:cancel`) nor `/checkouts` and the other newer endpoints — unrelated (pre-existing omission, file outside this step and every later step)
+
+### Checked
+Goal: `cancel()` accepts `invoices:write` || `invoices:cancel` (`InvoiceController.php:621-622`); ability in `availableAbilities()` (validator `in:` list + checkbox grid) and the `shop-checkout` preset; existing tokens untouched (no migration, no edit action); CHANGELOG `[Unreleased]` Server note in vorgio-php names metadata filter + `invoices:cancel`; EN/DE 02-getting-started and 13-test-mode list it; Scribe regen diff is only the cancel description. Plan's "EN/DE labels" not applicable: the token page labels every ability with its raw code (`api-tokens.blade.php:107`, `:label="$ability"`), none has a translation — deviation accepted. Verify (app repo is outside the plugin tree hash, so all run here): `php artisan test tests/Feature/Api/V1/CancelInvoiceApiTest.php tests/Feature/Api/V1/AbilityDenialTest.php tests/Feature/LocaleParityTest.php tests/Feature/Livewire/Teams/ApiTokensPresetsTest.php` → passed 17/17, 61 assertions; `vendor/bin/pint --dirty --format agent` → passed; Larastan on changed app files (paths: app/) → 0 errors; plugin `composer stan` → [OK] No errors. Conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis — no plugin file changed; app tests cover all four required cases plus a draft-422 case and a preset-mint case. Self-critique claims verified (grep of `tokenCan(` in app/: `invoices:cancel` appears only at the cancel site; Sanctum `tokenCan` is exact-match or `*`). Walkthrough: n/a (none).
+
+### Answers to the pressure-test questions
+1. No. `grep -rn tokenCan app/` — every invoice write path (store/update via `StoreInvoiceRequest`/`UpdateInvoiceRequest`, destroy `InvoiceController.php:535`, `:285`, `ChangeCycleRequest`, `AcceptOfferRequest`) checks `invoices:write` only; `invoices:cancel` occurs solely at `InvoiceController.php:622`. The cancel route (`routes/api.php:61`) has no extra ability middleware. Test "refuses PATCH and DELETE …" pins 403 and the invoice survives.
+2. Yes. The ability only gates entry; both abilities reach the same `$action->handle($invoice, $reason)` with the same `DomainException` → 422 mapping, so draft/offer/Storno/already-cancelled rules and GoBD retention are identical. Draft case tested with the narrow token (422, no Storno).
+3. Yes. `ApiTokens` has `create()` and `revoke()` only, no edit of abilities; "issue a new token to get it" is right (the plan's "or edit theirs" in Risks does not exist as an option).
+
+## Step 4 — approved (2026-12-16)
+
+- App commit: `9d03cd3`, SDK commit: `9ea3849` (both on branch `issue/01a27ad0-d703-732c-b781-28952d6e0689`)
+
+## Step 4 — approved (2026-12-16)
+
+snagio: ticked

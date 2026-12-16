@@ -96,7 +96,7 @@
 - **Risks:** no index on `metadata`: a full scan per team. That's acceptable for a team's invoice count; note it in the docblock.
 - **Walkthrough:** none
 
-### Step 4 — App: a narrow invoices:cancel ability, granted by the Shop-Checkout preset — ⬜ todo
+### Step 4 — App: a narrow invoices:cancel ability, granted by the Shop-Checkout preset — ✅ done
 
 - **Goal:** Triage item 2, part 2, same app branch.
   - `POST /v1/invoices/{id}/cancel` accepts a token with `invoices:write` or the new `invoices:cancel`.
