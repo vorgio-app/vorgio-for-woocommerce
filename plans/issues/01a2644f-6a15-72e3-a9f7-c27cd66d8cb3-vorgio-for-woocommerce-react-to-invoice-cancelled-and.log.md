@@ -1,0 +1,120 @@
+# Work log — 01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-vorgio-for-woocommerce-react-to-invoice-cancelled-and
+
+- **Issue:** `01a2644f-6a15-72e3-a9f7-c27cd66d8cb3`
+
+## Issue snapshot (2026-12-16)
+
+- **Id:** `01a2644f-6a15-72e3-a9f7-c27cd66d8cb3`
+- **Type:** improvement
+- **Group:** SDKs & Integrations
+- **Status:** in_progress
+- **Title:** vorgio-for-woocommerce: react to invoice.cancelled and invoice.reminder_sent webhooks
+
+## Today
+`~/workspace/vorgio-for-woocommerce/src/Webhook/WebhookController.php::dispatch()` handles `invoice.sent` and `invoice.paid`; every other type is logged as "Webhook ignored: unhandled event type." The app also sends `invoice.cancelled` (`App\Listeners\BroadcastInvoiceCancelledWebhook`) and `invoice.reminder_sent` (`BroadcastInvoiceReminderSentWebhook`). When the merchant cancels the invoice in Vorgio (Storno), the WooCommerce order stays `on-hold` or `processing`.
+
+## Instead
+- `invoice.cancelled`: private order note "Vorgio invoice {number} was cancelled." An order that is still `on-hold` or `pending` moves to `cancelled`; an order already `processing` or `completed` only gets the note (goods may be on their way; the merchant decides).
+- `invoice.reminder_sent`: private order note only.
+- Installation text (`readme.txt`, `README.md`, app docs `10-woocommerce.md` en + de) tells the merchant to subscribe to all four events.
+
+## Why
+An order that waits forever for a payment on a cancelled invoice is a silent bookkeeping error for the merchant.
+
+## Where
+- Repo: `~/workspace/vorgio-for-woocommerce`; `src/Webhook/WebhookController.php`, `tests/Unit/WebhookControllerTest.php`
+- Payload shape: `App\Support\WebhookInvoicePayload` and the listeners above in the app (`type`, `data.invoice`, `metadata.wc_order_id`)
+
+## Acceptance criteria
+- [ ] Tests for both events, including the two status branches of `invoice.cancelled` and an unknown order.
+- [ ] An event delivered twice does not add a second status change.
+- [ ] `composer test` passes.
+
+## Decision (2026-12-16)
+
+**D1 — `invoice.cancelled` moves only `on-hold` / `pending` to `cancelled`.** Straight from the issue: a `processing` / `completed` order may already be shipped, so the merchant decides. `failed` stays untouched too — such an order never held the invoice in normal flow, and moving a failed order to cancelled would hide the failure note. `update_status()` rather than a custom transition, so WooCommerce's own cancel hooks (stock restore) run.
+
+**D2 — Both new types pass the existing gates unchanged.** Alternative was a separate lighter path for informational events; rejected because the own-invoice check and the 409 deferral matter exactly as much for a cancel (cancelling an order for a lost attempt's invoice would be wrong). Cost: none beyond two entries in `HANDLED_TYPES`.
+
+**D3 — A foreign `invoice.cancelled` is acknowledged without a note; a foreign `invoice.reminder_sent` keeps the foreign note.** The usual foreign cancel is `OrphanReconciler` cancelling a lost attempt's invoice, which already notes the order; a second "not this order's invoice" note would read as an alarm about the plugin's own action. The existing test "ignores an unhandled event type for an order without notes" already pins that outcome (with `invoice.cancelled` as the then-unhandled type), so the user-visible behaviour for that case does not change. A reminder for an orphan invoice, by contrast, means the customer is being dunned for an invoice that should not exist — worth the note.
+
+**D4 — `invoice.reminder_sent` adds one private note and nothing else.** The `pay_by` date is the one reminder field that helps the merchant answer a customer; level, fees and totals stay in Vorgio. No URL backfill on either new type — the order already has it from checkout or `invoice.sent`.
+
+**D5 — Docs as their own step.** The conventions let docs ride with the last step unless large; here they land partly in a second repo (`../vorgio-app`) with its own commit, as in the previous issue's step 7, so a separate docs-only step keeps each review to one concern and one commit per repo. Merging them into step 1 was the alternative; it would make step 1 a cross-repo commit.
+
+## Mode (2026-12-16)
+
+- **Mode:** auto
+
+## Step 1 — started (2026-12-16)
+
+base_sha: 3491a67eced309e40c628106a4da75fbdfccf9ee
+mode: fresh
+dirty: plans/issues/01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-vorgio-for-woocommerce-react-to-invoice-cancelled-and.log.md
+dirty: plans/issues/01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-vorgio-for-woocommerce-react-to-invoice-cancelled-and.md
+
+## Step 1 — implemented (2026-12-16)
+
+base_sha: 3491a67eced309e40c628106a4da75fbdfccf9ee
+
+### Changed
+- `src/Webhook/WebhookController.php` — `HANDLED_TYPES` gains `invoice.cancelled` and `invoice.reminder_sent`; new `CANCELLABLE_STATUSES = ['on-hold', 'pending']`; two new `case`s in `dispatch()`.
+- `src/Webhook/WebhookController.php` — `onInvoiceCancelled()`: records the event id, then `update_status('cancelled', note)` for `on-hold` / `pending`, `add_order_note(note)` for any other status (D1); note "Vorgio invoice {number} was cancelled.".
+- `src/Webhook/WebhookController.php` — `onInvoiceReminderSent()`: records the event id, one note "Vorgio sent a payment reminder for invoice {number}." or "…, payable by {pay_by}." when `data.reminder.pay_by` is a non-empty string (D4); two whole translatable sentences rather than a concatenated suffix, for translators.
+- `src/Webhook/WebhookController.php` — `onForeignInvoice()`: a foreign `invoice.cancelled` is recorded and saved without a note, logged (D3); foreign reminder keeps the foreign note.
+- `src/Webhook/WebhookController.php` — new `invoiceLabel()` (number, falling back to id) extracted from `onForeignInvoice()` and reused by the two new notes; class docblock and `HANDLED_TYPES` docblock describe the new routing.
+- `tests/Unit/WebhookControllerTest.php` — existing "ignores an unhandled event type" switched from `invoice.cancelled` to `invoice.created`; new payload helpers in the server's shape (`data.storno`, `cancelled_at`; `data.reminder` with `level`, `total_due`, `pay_by`); new tests: cancel on on-hold/pending (dataset), note-only on processing/completed/cancelled/failed (dataset), unknown order, repeated cancel (merchant re-opens in between → stays on-hold, one note, one save), foreign cancel twice (no note, recorded, one save), cancel deferred with 409 while checkout in flight, reminder with pay_by, reminder without pay_by (null / empty dataset), repeated reminder (one note), foreign reminder twice (one foreign note).
+- `languages/` — empty directory, no hand-maintained `.pot`: nothing to change.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/WebhookControllerTest.php → Tests:    44 passed (174 assertions)
+composer lint → {"about":"PHP CS Fixer 3.95.1 …","files":[],…}
+composer stan → [OK] No errors
+```
+tree: e947fc9023627349c7b95a485f8b7a275c7d105f
+
+### Self-critique
+- Considered noting the Storno number (`data.storno.number`) in the cancel note; rejected — D1 fixes the note text, and the plan has no decision for it.
+- Considered `storeInvoiceUrl()` on cancel / reminder like sent / paid; rejected — D4 says "no meta besides the handled id", and the cancel handler follows the same spirit.
+- Least sure: the takeover race named under Risks — a retry that took over an invoice the orphan clean-up cancelled at the same moment. Order sequence then: the takeover note ("check the order"), then "Vorgio invoice X was cancelled." with the move to `cancelled` (the order was `on-hold`). That reads coherently to me, but it is the merchant's view the reviewer should judge.
+- `composer format -- <paths>` refused path arguments under the project's config (exit 16); `composer lint` over the project is clean, so nothing needed formatting.
+
+### Pressure-test questions for the reviewer
+1. The status guard: exactly `on-hold` and `pending` move to `cancelled`; `processing`, `completed`, `cancelled`, `failed` note only — covered by the two datasets. Is any other status (e.g. `refunded`, `checkout-draft`) a case D1 should have named?
+2. Repeated delivery: the test re-opens the order to `on-hold` between deliveries, so a missing dedupe would cancel again — does that prove the guard as you'd expect?
+3. Foreign cancel saves the order only for the recorded id — acceptable, or should it skip the record entirely (D3 says "acknowledged", the step says "recorded")?
+
+## Step 1 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal met: `HANDLED_TYPES` + two `case`s behind the existing gates (unknown order → 200, dedupe before dispatch, own-invoice check, 409 in flight), D1 guard `CANCELLABLE_STATUSES = ['on-hold','pending']` with `update_status('cancelled', $note)` else note, D3 foreign cancel silent/recorded and foreign reminder noted, D4 reminder note with/without `pay_by`; existing "unhandled type" test switched to `invoice.created`; `languages/` has no hand-maintained `.pot` (confirmed empty) · `vendor/bin/pest tests/Unit/WebhookControllerTest.php` → 44 passed (174 assertions), run in review · `composer lint` → files: [] · `composer stan` → [OK] No errors (no baseline/ignore added) · server contract checked against `../vorgio-app` `BroadcastInvoiceCancelledWebhook` (`data.invoice` original with `cancelled_at`, `data.storno`, original `metadata`) and the reminder listener (`data.reminder.pay_by` = `toDateString()`, always set) — test payloads match · conventions: Non-negotiables (idempotent handlers, `WC_Order` CRUD only, every string through `__()` with the text domain and translator comments, logs carry ids only), Framework correctness (strict_types kept, `update_status` used), Tests & hygiene (Pest in tests/Unit, stubs, `data` envelope) · scope: only the step's two files · self-critique claims verified (no `storeInvoiceUrl` on new events — asserted `META_INVOICE_URL` stays '' in the reminder test; `invoiceLabel()` extraction is behaviour-preserving for the foreign note) · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. Any status outside `on-hold`/`pending` falls to note-only by construction (`in_array(..., true)` against the two-entry const), so `refunded` and `checkout-draft` get the note and keep their status — the safe outcome D1 intends ("any other status … gets the note only"); naming them in D1 adds nothing. A `checkout-draft` order normally holds no stored invoice id anyway, so it would take the foreign/409 path before reaching the guard.
+2. Yes. The test re-opens the order to `on-hold` before the retry and then asserts status `on-hold`, exactly one status note and one saved meta: without the `wasHandled()` dedupe the second delivery would hit the guard again, cancel and add a second note, failing all three assertions. The stub's `update_status('on-hold')` without a note adds none (the notes array is asserted exactly).
+3. Acceptable. Recording the id matches the existing foreign path (one save, one meta), keeps a redelivery from re-logging, and changes nothing the merchant sees; "acknowledged" in D3 and "recorded" in the step do not conflict. Risk named in the step (takeover + orphan clean-up race): the order shows OrphanReconciler's "Please check this order: Vorgio invoice X was cancelled by the clean-up … The order now refers to a cancelled invoice." and then "Vorgio invoice X was cancelled." with the move `on-hold` → `cancelled` — the two read coherently in sequence, and the end state matches D1 (its invoice is gone).
+
+## Step 1 — approved (2026-12-16)
+
+snagio: ticked

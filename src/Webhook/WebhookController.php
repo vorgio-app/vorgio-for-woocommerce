@@ -29,8 +29,11 @@ use WP_REST_Server;
  *
  * The route maps `invoice.sent` and `invoice.paid` events to WC order
  * status transitions according to the merchant's configured fulfilment
- * trigger. Events for orders that didn't originate from this WC instance
- * (no `metadata.wc_order_id`) are acknowledged but ignored.
+ * trigger. `invoice.cancelled` cancels an order still waiting for payment
+ * (`on-hold` / `pending`) and only notes any other; `invoice.reminder_sent`
+ * adds a note. Every other event type, and events for orders that didn't
+ * originate from this WC instance (no `metadata.wc_order_id`), are
+ * acknowledged but ignored.
  *
  * A delivery is handled once: the ids of handled events are recorded on
  * the order, and an event id already recorded is acknowledged without
@@ -39,7 +42,9 @@ use WP_REST_Server;
  * An event changes an order only when it names the invoice stored on the
  * order ({@see CheckoutHandler::META_INVOICE_ID}): `metadata.wc_order_id`
  * also sits on an invoice a lost checkout attempt created, which the order
- * never took over. Such an event adds one note and changes nothing else.
+ * never took over. Such an event adds one note and changes nothing else;
+ * an `invoice.cancelled` for it adds none, since the usual cause is the
+ * orphan clean-up cancelling that invoice, which notes the order itself.
  * While a checkout of the order is still waiting for its answer, an event
  * for an order without a stored invoice id is answered with a 409, so
  * Vorgio delivers it again once the answer stored the id.
@@ -79,8 +84,14 @@ final class WebhookController
      */
     private const CHECKOUT_IN_FLIGHT_SECONDS = 600;
 
-    /** The event types that change an order. */
-    private const HANDLED_TYPES = ['invoice.sent', 'invoice.paid'];
+    /** The event types the controller applies to an order; every other one is acknowledged and ignored. */
+    private const HANDLED_TYPES = ['invoice.sent', 'invoice.paid', 'invoice.cancelled', 'invoice.reminder_sent'];
+
+    /**
+     * The statuses an `invoice.cancelled` moves to `cancelled`: the order
+     * still waits for its payment. Any other status only gets a note.
+     */
+    private const CANCELLABLE_STATUSES = ['on-hold', 'pending'];
 
     public function register(): void
     {
@@ -202,6 +213,14 @@ final class WebhookController
             case 'invoice.paid':
                 $this->onInvoicePaid($order, $event, self::statusAfterTrigger($settings));
                 break;
+
+            case 'invoice.cancelled':
+                $this->onInvoiceCancelled($order, $event);
+                break;
+
+            case 'invoice.reminder_sent':
+                $this->onInvoiceReminderSent($order, $event);
+                break;
         }
 
         return null;
@@ -224,18 +243,30 @@ final class WebhookController
      * checkout attempt created: one note, recorded as handled so a repeated
      * delivery adds no second one, and nothing else. The orphan clean-up
      * ({@see \Vorgio\WooCommerce\Checkout\OrphanReconciler}) deals with the
-     * invoice.
+     * invoice. An `invoice.cancelled` adds no note: the usual cause is that
+     * clean-up cancelling the invoice, which notes the order already.
      */
     private function onForeignInvoice(WC_Order $order, WebhookEvent $event): void
     {
         $this->recordHandled($order, $event);
 
-        $invoiceNumber = $this->invoiceNumber($event);
+        if ($event->type === 'invoice.cancelled') {
+            $order->save();
+
+            Logger::info('Webhook applied nothing: a cancelled invoice that is not the order\'s own.', [
+                'event_id' => $event->id,
+                'event_type' => $event->type,
+                'order_id' => $order->get_id(),
+            ]);
+
+            return;
+        }
+
         $order->add_order_note(sprintf(
             /* translators: 1: webhook event type, e.g. invoice.sent; 2: Vorgio invoice number */
             __('Vorgio sent %1$s for invoice %2$s, which is not this order\'s invoice; the order was left unchanged.', 'vorgio-for-woocommerce'),
             $event->type,
-            $invoiceNumber !== '' ? $invoiceNumber : (string) ($this->invoiceData($event)['id'] ?? ''),
+            $this->invoiceLabel($event),
         ));
         $order->save();
 
@@ -342,6 +373,60 @@ final class WebhookController
             $order->payment_complete((string) ($this->invoiceData($event)['number'] ?? ''));
         }
 
+        $order->save();
+    }
+
+    /**
+     * The order's invoice was cancelled (a Stornorechnung in Vorgio): an
+     * order still waiting for its payment moves to `cancelled`, any other
+     * only gets the note — a paid, shipped or already closed order is the
+     * merchant's to settle. No refund; WooCommerce restocks on `cancelled`
+     * itself.
+     */
+    private function onInvoiceCancelled(WC_Order $order, WebhookEvent $event): void
+    {
+        $this->recordHandled($order, $event);
+
+        $note = sprintf(
+            /* translators: %s: Vorgio invoice number */
+            __('Vorgio invoice %s was cancelled.', 'vorgio-for-woocommerce'),
+            $this->invoiceLabel($event),
+        );
+
+        if (in_array($order->get_status(), self::CANCELLABLE_STATUSES, true)) {
+            $order->update_status('cancelled', $note);
+        } else {
+            $order->add_order_note($note);
+        }
+
+        $order->save();
+    }
+
+    /**
+     * Vorgio sent a payment reminder for the order's invoice: one note,
+     * with the new due date when the event carries one. Nothing else.
+     */
+    private function onInvoiceReminderSent(WC_Order $order, WebhookEvent $event): void
+    {
+        $this->recordHandled($order, $event);
+
+        $reminder = $event->data['reminder'] ?? null;
+        $payBy = is_array($reminder) ? ($reminder['pay_by'] ?? null) : null;
+
+        $note = is_string($payBy) && $payBy !== ''
+            ? sprintf(
+                /* translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, e.g. 2027-01-15 */
+                __('Vorgio sent a payment reminder for invoice %1$s, payable by %2$s.', 'vorgio-for-woocommerce'),
+                $this->invoiceLabel($event),
+                $payBy,
+            )
+            : sprintf(
+                /* translators: %s: Vorgio invoice number */
+                __('Vorgio sent a payment reminder for invoice %s.', 'vorgio-for-woocommerce'),
+                $this->invoiceLabel($event),
+            );
+
+        $order->add_order_note($note);
         $order->save();
     }
 
@@ -455,5 +540,16 @@ final class WebhookController
     private function invoiceNumber(WebhookEvent $event): string
     {
         return (string) ($this->invoiceData($event)['number'] ?? '');
+    }
+
+    /**
+     * The invoice's number for a note, or its id when the event carries no
+     * number.
+     */
+    private function invoiceLabel(WebhookEvent $event): string
+    {
+        $invoiceNumber = $this->invoiceNumber($event);
+
+        return $invoiceNumber !== '' ? $invoiceNumber : (string) ($this->invoiceData($event)['id'] ?? '');
     }
 }

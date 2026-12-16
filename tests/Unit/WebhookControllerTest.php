@@ -595,12 +595,211 @@ it('ignores an unhandled event type for an order without notes', function () {
     vorgio_test_set_settings(['webhook_secret' => SECRET]);
 
     $response = (new WebhookController())->handle(
-        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.cancelled', 335, 'inv_lost_335', '2026-0335')),
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.created', 335, 'inv_lost_335', '2026-0335')),
     );
 
     expect($response->get_status())->toBe(200)
         ->and($order->get_notes())->toBe([])
         ->and($order->get_saved_meta())->toBe([]);
+});
+
+const VORGIO_TEST_CANCELLED_NOTE = 'Vorgio invoice %s was cancelled.';
+
+/**
+ * An `invoice.cancelled` payload in the server's shape: the original
+ * invoice, the reversing Stornorechnung and the original's metadata.
+ */
+function vorgio_test_cancelled_payload(int $orderId, string $invoiceId, string $invoiceNumber): array
+{
+    $payload = vorgio_test_event_payload('invoice.cancelled', $orderId, $invoiceId, $invoiceNumber);
+    $payload['data']['invoice']['cancelled_at'] = '2026-05-12T09:00:00Z';
+    $payload['data']['storno'] = ['id' => 'inv_storno_'.$orderId, 'number' => 'S-'.$invoiceNumber];
+
+    return $payload;
+}
+
+/**
+ * An `invoice.reminder_sent` payload in the server's shape.
+ */
+function vorgio_test_reminder_payload(int $orderId, string $invoiceId, string $invoiceNumber, ?string $payBy = '2026-06-01'): array
+{
+    $payload = vorgio_test_event_payload('invoice.reminder_sent', $orderId, $invoiceId, $invoiceNumber);
+    $payload['data']['reminder'] = [
+        'id' => 7,
+        'level' => 'first',
+        'fee' => 500,
+        'interest' => null,
+        'flat_fee' => null,
+        'total_due' => 12400,
+        'pay_by' => $payBy,
+    ];
+
+    return $payload;
+}
+
+it('cancels a waiting order on invoice.cancelled for its own invoice', function (string $status) {
+    $order = vorgio_test_make_order(350);
+    $order->update_status($status);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_cancelled_payload(350, 'inv_350', '2026-0350')),
+    );
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('cancelled')
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => sprintf(VORGIO_TEST_CANCELLED_NOTE, '2026-0350')]])
+        ->and($order->get_saved_meta())->toHaveCount(1)
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.cancelled']);
+})->with(['on-hold', 'pending']);
+
+it('only notes invoice.cancelled on an order past waiting for payment', function (string $status) {
+    $order = vorgio_test_make_order(351);
+    $order->update_status($status);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_cancelled_payload(351, 'inv_351', '2026-0351')),
+    );
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe($status)
+        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_CANCELLED_NOTE, '2026-0351')]])
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.cancelled']);
+})->with(['processing', 'completed', 'cancelled', 'failed']);
+
+it('acknowledges invoice.cancelled for an unknown order without touching any order', function () {
+    $other = vorgio_test_make_order(352);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_cancelled_payload(999352, 'inv_unknown_352', '2026-9352')),
+    );
+
+    expect($response)->toBeInstanceOf(WP_REST_Response::class)
+        ->and($response->get_status())->toBe(200)
+        ->and($other->get_status())->toBe('on-hold')
+        ->and($other->get_notes())->toBe([])
+        ->and($other->get_saved_meta())->toBe([]);
+});
+
+it('cancels once and notes once when an invoice.cancelled delivery is repeated', function () {
+    $order = vorgio_test_make_order(353);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $payload = vorgio_test_cancelled_payload(353, 'inv_353', '2026-0353');
+    $controller = new WebhookController();
+    $first = $controller->handle(vorgio_test_webhook_request($payload));
+    // The merchant re-opens the order before the retry arrives.
+    $order->update_status('on-hold');
+    $repeat = $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($first->get_status())->toBe(200)
+        ->and($repeat->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => sprintf(VORGIO_TEST_CANCELLED_NOTE, '2026-0353')]])
+        ->and($order->get_saved_meta())->toHaveCount(1);
+});
+
+it('acknowledges invoice.cancelled for an invoice the order does not hold without a note', function () {
+    $order = vorgio_test_make_order(354);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $payload = vorgio_test_cancelled_payload(354, 'inv_orphan_354', '2026-9354');
+    $controller = new WebhookController();
+    $first = $controller->handle(vorgio_test_webhook_request($payload));
+    $repeat = $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($first->get_status())->toBe(200)
+        ->and($repeat->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([])
+        ->and($order->get_saved_meta())->toHaveCount(1)
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.cancelled']);
+});
+
+it('asks for redelivery of invoice.cancelled while the order\'s checkout waits for its answer', function () {
+    $order = vorgio_test_order_without_invoice(355, 'pending');
+    $order->update_meta_data(CheckoutHandler::META_CHECKOUT_STARTED_AT, (string) time());
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_cancelled_payload(355, 'inv_355', '2026-0355')),
+    );
+
+    expect($response)->toBeInstanceOf(WP_Error::class)
+        ->and($response->get_error_data())->toBe(['status' => 409])
+        ->and($order->get_status())->toBe('pending')
+        ->and($order->get_notes())->toBe([])
+        ->and($order->get_saved_meta())->toBe([]);
+});
+
+it('notes invoice.reminder_sent with the date it asks payment by', function () {
+    $order = vorgio_test_make_order(360);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_reminder_payload(360, 'inv_360', '2026-0360')),
+    );
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio sent a payment reminder for invoice 2026-0360, payable by 2026-06-01.']])
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('')
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.reminder_sent']);
+});
+
+it('notes invoice.reminder_sent without a date when the reminder carries none', function (?string $payBy) {
+    $order = vorgio_test_make_order(361);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_reminder_payload(361, 'inv_361', '2026-0361', $payBy)),
+    );
+
+    expect($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio sent a payment reminder for invoice 2026-0361.']]);
+})->with([
+    'null' => [null],
+    'empty' => [''],
+]);
+
+it('adds one note when an invoice.reminder_sent delivery is repeated', function () {
+    $order = vorgio_test_make_order(362);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $payload = vorgio_test_reminder_payload(362, 'inv_362', '2026-0362');
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($payload));
+    $repeat = $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($repeat->get_status())->toBe(200)
+        ->and($order->get_notes())->toHaveCount(1)
+        ->and($order->get_saved_meta())->toHaveCount(1);
+});
+
+it('notes invoice.reminder_sent for an invoice the order does not hold as foreign, once', function () {
+    $order = vorgio_test_make_order(363);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $payload = vorgio_test_reminder_payload(363, 'inv_orphan_363', '2026-9363');
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($payload));
+    $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.reminder_sent', '2026-9363')]]);
 });
 
 const VORGIO_TEST_TAKEN_OVER_INVOICE_ID = '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b';
