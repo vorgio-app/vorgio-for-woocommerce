@@ -1,6 +1,7 @@
 # Browser test: 01a2644f-6a33-72db-969c-1caa9f270858 — vorgio-for-woocommerce: take the tax rate from the order and refuse orders the single-rate invoice cannot represent
 
 **Date:** 2026-12-16 · **Branch:** main · **Base URL:** http://localhost:8080
+**Re-run (2026-12-16, after step 5):** TC-6 — blocked last run; TC-2, TC-3, TC-4 — classic checkout availability changed in step 5 (`Gateway::is_available()`); TC-5 — `CheckoutHandler::handle()` changed in step 5; TC-7 — new, **derived** from the issue's out-of-scope note on non-EUR orders that step 5 implemented. TC-1 — gateway settings untouched by step 5, carried from 2026-12-16.
 **AC source:** plan + snapshot 2026-12-16. The three criteria are about the unit tests and the docs; the cases below test their browser-visible outcomes (gateway offered or hidden, refusal of a mixed order, settings wording, invoice total) — every case maps to a criterion, none adds one.
 
 ## Preconditions
@@ -19,7 +20,7 @@
 2. Expect: the field is labelled **Fallback tax rate (%)**; its help text says it is used only while WooCommerce taxes are off and that with taxes on each invoice takes the rate from its order.
 
 **Expected:** no field still called "Tax rate (%)" claiming Vorgio computes totals from it.
-**Evidence:** label reads "Fallback tax rate (%)"; help tip: "Used only while WooCommerce taxes are turned off … With taxes on, each invoice takes the rate from its order."; no "Tax rate (%)" left; no console errors (screenshot .playwright-mcp/01a2644f-tc-1-settings.png)
+**Evidence:** (carried from 2026-12-16) label "Fallback tax rate (%)", help text says it applies only with taxes off
 
 ---
 
@@ -33,7 +34,7 @@
 3. Expect: **Pay by invoice (Vorgio)** is listed as a payment method; no PHP error or console error.
 
 **Expected:** the gateway is offered for a taxes-off cart.
-**Evidence:** taxes off, VORGIO-TEST-1: totals €19,99 without a tax line; payment methods: "Pay by invoice" (value vorgio); no console errors
+**Evidence:** re-run: taxes off, VORGIO-TEST-1 ×2, totals €39,98 without a tax line; payment methods ["vorgio"] ("Pay by invoice"); no console errors
 
 ---
 
@@ -48,7 +49,7 @@
 4. Replace the cart with "Vorgio reduced product" only. Expect: 7 % VAT shown; the gateway is listed.
 
 **Expected:** a cart on a single rate is offered the gateway, whatever that rate is.
-**Evidence:** billing DE: 19 % cart shows MwSt. 19 % €3,80, total €23,79; 7 % cart shows MwSt. 7 % €0,70, total €10,69; both list "Pay by invoice" (vorgio); no console errors, no 4xx/5xx
+**Evidence:** re-run: billing DE, fresh guest session per cart: 19 % cart MwSt. 19 % €3,80, total €23,79 → ["vorgio"]; 7 % cart MwSt. 7 % €0,70, total €10,69 → ["vorgio"]; update_order_review 200, no console errors
 
 ---
 
@@ -62,7 +63,7 @@
 3. Expect: both VAT rates in the totals; **Pay by invoice (Vorgio)** is not listed.
 
 **Expected:** the gateway is hidden for a mixed-rate cart.
-**Evidence:** billing DE, both products: MwSt. 19 % €3,80 + MwSt. 7 % €0,70, total €34,48; no payment method listed, WooCommerce shows "Sorry, it seems that there are no available payment methods…" (screenshot .playwright-mcp/01a2644f-tc-4-mixed.png)
+**Evidence:** re-run: both products, MwSt. 19 % €3,80 + 7 % €0,70, total €34,48 → no payment method, "Sorry, it seems that there are no available payment methods…" (.playwright-mcp/01a2644f-tc-4-mixed-rerun.png)
 
 ---
 
@@ -76,7 +77,7 @@
 3. Expect: an error notice (the generic "We could not issue your invoice…"; the plan keeps it unchanged); the order is "Failed" with a note saying why; no Vorgio invoice / no request to the app.
 
 **Expected:** the order is refused with a clear message and note, no invoice is created.
-**Evidence:** order #42 (both products, €34,48) on the order-pay page offers "Pay by invoice"; Pay for order → generic notice "We could not issue your invoice…" (the plan leaves the customer notice untouched by design); order Failed, note "Vorgio checkout failed: The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued."; no connection error, so no API call was made
+**Evidence:** re-run: order #42 set back to Pending payment in the order edit screen; order-pay page (guest, email verified) offers "Pay by invoice"; Pay for order → generic notice; order Failed, new note 21:34 "Vorgio checkout failed: The order has items on different tax rates… No invoice was issued."; app request log shows no new request (.playwright-mcp/01a2644f-tc-5-pay-for-order.png)
 
 ---
 
@@ -89,6 +90,21 @@
 2. Expect: order received page; the order's "Vorgio invoice" panel shows an invoice; the invoice total in the app equals the order total (23,79 € incl. 19 %).
 
 **Expected:** invoice total = order total.
-**Evidence:** the local Vorgio app at :8000 was not running (and the step-4 review reported it answers 402 quota exceeded for local test data). Order #43 (19 %, €23,79) got past the total check: it failed only at the API call ("Could not reach Vorgio … cURL error 7"), so no invoice to compare
+**Evidence:** re-run: app served locally on :8000; order #44 (19 %, €23,79) passed the plugin's total check and reached POST /api/v1/checkouts, which answered "Quota exceeded: clients quota exceeded on the free plan (22 / 10 used). (402)" → order Failed, no invoice to compare. App data not altered (.playwright-mcp/01a2644f-tc-6-order.png)
+
+---
+
+### TC-7 — A non-EUR cart is not offered the gateway (negative, derived)
+
+**AC:** derived — the issue's Out of scope: "refuse non-EUR orders if the app only issues EUR" (implemented in step 5)
+**Status:** `PASS`
+
+1. As admin, WooCommerce → Settings → General, set **Currency** to US Dollar, save.
+2. As guest, cart with `VORGIO-TEST-1`, open `/classic-checkout/`, billing country Germany.
+3. Expect: **Pay by invoice** is not listed.
+4. Set the currency back to Euro, reload the checkout. Expect: **Pay by invoice** is listed again.
+
+**Expected:** the gateway is hidden for a non-EUR cart and back for EUR.
+**Evidence:** USD: total $23,79, payment methods [] and "Sorry, it seems that there are no available payment methods…" (.playwright-mcp/01a2644f-tc-7-usd.png); back to EUR: total €23,79, ["vorgio"]; no console errors
 
 ---

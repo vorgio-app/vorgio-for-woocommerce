@@ -503,3 +503,27 @@ Goal: `handle()` refuses non-EUR orders before `operationIdFor()` and every stor
 ## Step 5 — approved (2026-12-16)
 
 snagio: ticked
+commit: dd68ea8
+
+## Browser test (2026-12-16)
+
+- **Result:** BLOCKED — TC-1 to TC-5 and TC-7 pass; TC-6 (invoice total = order total) could not run because the local Vorgio app refuses the checkout with 402 quota exceeded
+- **Guide:** plans/issues/browser-tests/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+- **Base URL / roles:** http://localhost:8080 · guest, admin
+- **AC source:** plan + snapshot 2026-12-16 (TC-7 derived from the issue's out-of-scope note on non-EUR orders)
+- **Tested by:** Claude (Playwright MCP)
+
+Re-run after step 5: TC-6 (blocked last run), TC-2–TC-5 (surfaces step 5 changed), TC-7 new; TC-1 carried. Shop booted with `bin/wp-env.sh up` and the app with `php artisan serve` (both stopped again). Taxes turned on through the admin UI for TC-3–TC-7 and off again afterwards; the currency went to USD for TC-7 and back to EUR. Order #42 was set back to Pending payment through the order edit screen for TC-5; order #44 is new (failed at the app's quota).
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | setting reworded as fallback rate | PASS (carried from 2026-12-16) | gateway settings untouched by step 5 |
+| TC-2 | taxes off → fallback, gateway offered | PASS | totals without tax line, methods ["vorgio"] |
+| TC-3 | 19 % / 7 % carts offered the gateway | PASS | DE: €23,79 (19 %) and €10,69 (7 %), both ["vorgio"] |
+| TC-4 | mixed cart: gateway hidden | PASS | €34,48 with 19 % + 7 % lines → no payment method |
+| TC-5 | mixed order refused on pay-for-order | PASS | order #42 → Failed, note "…different tax rates… No invoice was issued.", no request to the app |
+| TC-6 | invoice total = order total | BLOCKED | order #44 (€23,79) passed the plugin's total check; app answered 402 "clients quota exceeded on the free plan (22 / 10 used)"; app data not altered |
+| TC-7 | non-EUR cart: gateway hidden (derived) | PASS | USD: no payment method; back to EUR: ["vorgio"] |
+
+### Carry forward
+- none
