@@ -191,3 +191,29 @@ goal: readme.txt (setup step 5, "webhooks change the order" list, `= Unreleased 
 ## Step 2 — approved (2026-12-16)
 
 snagio: ticked
+commit: 57bc020
+
+## Decision (2026-12-16)
+
+- vorgio-app commit for step 2 (app docs, en + de): `e902824` on branch `issue/01a27ad0-d703-732c-b781-28952d6e0689` (user decision: commit next to that issue's edit of the same page).
+
+## Browser test (2026-12-16)
+
+- **Result:** SKIPPED — webhook handler and docs only; covered by unit tests, no browser-visible surface (user decision)
+
+## Triage (2026-12-16)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+
+No carry-forwards: plan cut nothing, both reviews logged none, browser test skipped (no browser-visible surface).
+Already done / elsewhere: none
+Planning signal: none
+
+## Reconciliation (2026-12-16)
+
+- Version: stays 0.1.0 (changes collect under `= Unreleased =`, as in the previous issues); `readme.txt` changelog entry written in step 2.
+- Docs: readme.txt, README.md and app docs (vorgio-app e902824) say the same.
+- `composer build`: ZIP built; its scoped autoloader loads and carries the new handler.
+- Static analysis: `composer stan` → `[OK] No errors`.
+- Deploy task: `deploy/pending/01a2644f-6a15-72e3-a9f7-c27cd66d8cb3-tell-merchants-to-subscribe-their-webhook-endpoint-to.md` (manual).
