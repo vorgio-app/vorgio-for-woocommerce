@@ -57,6 +57,8 @@ class WC_OrderStub
         private ?\DateTimeImmutable $dateCreated = null,
         private float $total = 0.0,
         private float $totalTax = 0.0,
+        /** @var array<int, WC_TaxItemStub> */
+        private array $taxItems = [],
     ) {
         self::$registry[$id] = $this;
     }
@@ -219,6 +221,9 @@ class WC_OrderStub
         if ($type === null || $type === 'fee') {
             $this->feeItems = [];
         }
+        if ($type === null || $type === 'tax') {
+            $this->taxItems = [];
+        }
     }
 
     public function add_item(WC_OrderItemStub $item): void
@@ -226,6 +231,7 @@ class WC_OrderStub
         match (true) {
             $item instanceof WC_ShippingItemStub => $this->shippingItems[] = $item,
             $item instanceof WC_FeeItemStub => $this->feeItems[] = $item,
+            $item instanceof WC_TaxItemStub => $this->taxItems[] = $item,
             default => $this->lineItems[] = $item,
         };
     }
@@ -239,6 +245,7 @@ class WC_OrderStub
             'line_item' => $this->lineItems,
             'shipping' => $this->shippingItems,
             'fee' => $this->feeItems,
+            'tax' => $this->taxItems,
             default => [],
         };
     }
@@ -337,7 +344,10 @@ class WC_OrderStub
 
 /**
  * A line item. Stands in for WC_Order_Item_Product, so it carries the
- * product and variation id too (0 when the product is gone).
+ * product and variation id too (0 when the product is gone). `$taxes` is
+ * what WooCommerce's `get_taxes()` returns: `['total' => [rate id =>
+ * amount], 'subtotal' => [rate id => amount]]` (shipping and fees have no
+ * `subtotal`), empty for an untaxed line.
  */
 class WC_OrderItemStub
 {
@@ -349,7 +359,17 @@ class WC_OrderItemStub
         private int $id = 0,
         private int $productId = 0,
         private int $variationId = 0,
+        /** @var array<string, array<int, string>> */
+        private array $taxes = [],
     ) {
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    public function get_taxes(): array
+    {
+        return $this->taxes;
     }
 
     public function get_id(): int
@@ -395,8 +415,9 @@ class WC_ShippingItemStub extends WC_OrderItemStub
         float $total = 0.0,
         int $id = 0,
         private string $methodId = '',
+        array $taxes = [],
     ) {
-        parent::__construct(name: $name, total: $total, id: $id);
+        parent::__construct(name: $name, total: $total, id: $id, taxes: $taxes);
     }
 
     public function get_method_id(): string
@@ -409,12 +430,41 @@ class WC_FeeItemStub extends WC_OrderItemStub
 {
 }
 
+/**
+ * An order's tax line (WC_Order_Item_Tax): one per rate the order was taxed
+ * with, recording that rate's percent at the time. `$ratePercent` is null for
+ * orders taxed before WooCommerce 3.7, which did not store it.
+ */
+class WC_TaxItemStub extends WC_OrderItemStub
+{
+    public function __construct(
+        private int $rateId = 0,
+        private ?float $ratePercent = null,
+    ) {
+        parent::__construct(name: 'Tax');
+    }
+
+    public function get_rate_id(): int
+    {
+        return $this->rateId;
+    }
+
+    public function get_rate_percent(): ?float
+    {
+        return $this->ratePercent;
+    }
+}
+
 if (! class_exists(\WC_Order_Item_Shipping::class, false)) {
     class_alias(WC_ShippingItemStub::class, \WC_Order_Item_Shipping::class);
 }
 
 if (! class_exists(\WC_Order_Item_Fee::class, false)) {
     class_alias(WC_FeeItemStub::class, \WC_Order_Item_Fee::class);
+}
+
+if (! class_exists(\WC_Order_Item_Tax::class, false)) {
+    class_alias(WC_TaxItemStub::class, \WC_Order_Item_Tax::class);
 }
 
 if (! class_exists(\WC_Order::class, false)) {

@@ -1,0 +1,133 @@
+# Work log — 01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and
+
+- **Issue:** `01a2644f-6a33-72db-969c-1caa9f270858`
+
+## Issue snapshot (2026-12-16)
+
+- **Id:** `01a2644f-6a33-72db-969c-1caa9f270858`
+- **Type:** improvement
+- **Group:** SDKs & Integrations
+- **Status:** in_progress
+- **Title:** vorgio-for-woocommerce: take the tax rate from the order and refuse orders the single-rate invoice cannot represent
+
+## Today
+`~/workspace/vorgio-for-woocommerce/src/Checkout/PayloadBuilder.php` sends `invoice.tax_rate` and `client.vat` from the gateway setting "Tax rate (%)" (default 19), whatever the order's own taxes are. `LineItemMapper` sends net line subtotals. Vorgio computes VAT once on the invoice total with that one rate (`Invoice::recomputeTotals()`; the API has no per-position rate). So the Vorgio invoice total differs from the WooCommerce order total whenever the order is not taxed at exactly the configured rate: reduced-rate goods (7 %), mixed carts, tax-exempt or reverse-charge customers, shops in another country.
+
+## Instead
+- The rate comes from the order: if all taxed lines (items, shipping, fees) share one rate, send that rate; an untaxed order sends 0.
+- An order with more than one tax rate cannot be invoiced correctly: the gateway is not offered for such a cart (`Gateway::is_available()` checks the cart's tax classes), and `CheckoutHandler` refuses such an order with a clear failure note as a second line of defence.
+- After building the payload, compare the expected gross total (net positions × rate) with `$order->get_total()`; a difference of more than 1 cent per line is logged and, if larger than rounding, fails the checkout instead of issuing a wrong invoice.
+- The setting "Tax rate (%)" becomes the fallback for orders without tax data, with a description that says so.
+- `readme.txt` FAQ and the docs page state the limitation: one tax rate per order.
+
+## Why
+A legally wrong invoice is worse than no invoice. Vorgio's selling point is correct e-invoices.
+
+## Where
+- Repo: `~/workspace/vorgio-for-woocommerce`; `src/Checkout/PayloadBuilder.php`, `src/Checkout/LineItemMapper.php`, `src/Gateway.php`, tests in `tests/Unit`
+
+## Acceptance criteria
+- [ ] Tests: 19 % order, 7 % order, 0 % order, mixed order refused, prices entered including tax, discount coupon, shipping with tax, total check.
+- [ ] For each accepted case the test asserts net sum × (1 + rate) equals the order total within rounding.
+- [ ] Docs and readme name the one-rate limit.
+
+## Out of scope
+- Several tax rates on one Vorgio invoice (needs per-position VAT in the app; file separately if wanted).
+- Currencies other than EUR: check what the app does with `metadata.wc_currency` and refuse non-EUR orders if the app only issues EUR.
+
+## Decision (2026-12-16)
+
+**D1 — One resolver (`Checkout\OrderTaxRate`) for order and cart.** Alternatives: compare `get_total_tax()/net` (can't tell a 7 %+19 % mix whose blend happens to look like one rate, and rounding blurs it), or read tax classes only (the class doesn't decide the rate: location does, and a "Zero rate" item next to a taxed one would slip through). Per-line rate ids are exact. A line with two rate ids (stacked or compound rates, e.g. outside the EU) is refused rather than summed: it is rare for EUR shops and summing compound rates is wrong. The rate percent comes from the order's own tax items (frozen at checkout), not a live `WC_Tax` lookup.
+
+**D2 — Taxes off → fallback rate, prices read as gross (user decision, 2026-12-16).** Asked: with WC taxes off the order total is just the sum of the prices, so adding the fallback rate on top would fail every such order at the total check. Options: prices gross at the fallback rate (chosen), always 0 % and drop the setting, refuse taxes-off shops. The chosen option keeps the setting meaningful for the typical small shop entering prices incl. VAT. A Kleinunternehmer sets the fallback to 0. Cost: `LineItemMapper` gets a gross→net conversion for that case only, and per-position rounding is covered by the total check.
+
+**D3 — Total check with the app's formula** (`Invoice::recomputeTotals()`: `tax = round(net × rate/100)`, totals from the sum of `amount_cents`). Tolerance is 1 cent per position, as the issue words it: a difference within it is logged and the invoice issued, a larger one fails the order. Residual: a rounding difference of a few cents can remain on a valid invoice. The issue accepts this ("within rounding"), but it sits next to the non-negotiable "invoice total must equal the order total". It is logged, and no order note is added for it.
+
+**D4 — Refuse before any state.** The mixed-rate refusal runs before the operation id is minted. The total check runs after the build (it needs position ids) but before the first payload is stored and before `META_CHECKOUT_STARTED_AT`. So a refused order leaves nothing to replay and never schedules the OrphanReconciler.
+
+**D5 — Gateway availability reads the cart's computed taxes**, not the tax classes the issue mentions, for the same reason as D1. Without a cart (admin, pay-for-order) availability is unchanged, and `CheckoutHandler` stays the second line of defence for every path through `process_payment`.
+
+**Scope.** The setting key stays `tax_rate` (saved values survive); only label and description change. There is no `languages/` directory, so no `.pot` to update. Currency is out of scope per the issue. Finding: the app is EUR-only (`Money::ofMinor(..., 'EUR')` in `Invoice::recomputeTotals()`), see Carry forward.
+
+## Carry forward
+
+- design · S · `src/Checkout/CheckoutHandler.php`, `src/Gateway.php` — refuse non-EUR orders and hide the gateway for non-EUR carts — the app issues EUR only (`Invoice::recomputeTotals()`), so a USD order gets a EUR invoice for the same digits; out of scope per the issue
+- design · L · vorgio-app — per-position VAT so mixed-rate carts can be invoiced — needs an app API change; out of scope per the issue
+
+## Mode (2026-12-16)
+
+- **Mode:** auto
+
+## Step 1 — started (2026-12-16)
+
+base_sha: 3a741d16596c84177806c65285f9bec0a1a19042
+mode: fresh
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.log.md
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+
+## Step 1 — implemented (2026-12-16)
+
+base_sha: 3a741d16596c84177806c65285f9bec0a1a19042
+
+### Changed
+- `src/Checkout/OrderTaxRate.php` (new) — `forOrder(WC_Order): ?float`: the one rate of a taxes-on order (0.0 when no counted line is taxed), null when there is no single rate (lines on different rates, a line with more than one rate id, or a rate id without a recorded percent). Products count by subtotal and `get_taxes()['subtotal']` (as LineItemMapper invoices them, so a 100 % coupon keeps the rate), shipping and fees by total and `['total']`. Lines with a zero amount are ignored, and an untaxed non-zero line counts as 0 %. Percents come from the order's `WC_Order_Item_Tax::get_rate_percent()`, never from `WC_Tax`.
+- `src/Checkout/PayloadBuilder.php` — `invoice.tax_rate` and `client.vat` come from the new `resolveTaxRate()`: `OrderTaxRate::forOrder()` with taxes on, the setting (default 19) with taxes off (Step 2 moves that fallback into OrderTaxRate). A null rate throws `\DomainException` (documented with `@throws` on `build()`). Step 3 refuses such orders in CheckoutHandler before the build.
+- `tests/Stubs/wc-classes.php` — `WC_OrderItemStub` gets `taxes` + `get_taxes()` (shipping passes it through, fee inherits it). New `WC_TaxItemStub` (`get_rate_id()`, `get_rate_percent()` nullable) aliased to `WC_Order_Item_Tax`. The order stub gets `taxItems`, `get_items('tax')`, `add_item`/`remove_order_items` for tax.
+- `tests/Stubs/wp-functions.php` — `wc_tax_enabled()`, on unless `$GLOBALS['vorgio_wc_test_tax_enabled']` is false.
+- `tests/Unit/OrderTaxRateTest.php` (new) — 19 %, 7 %, 0 % (no tax lines), taxed shipping + fee, 100 % coupon, prices entered incl. tax, zero-amount lines ignored, mixed 7 %+19 %, 19 % item + untaxed shipping, two rate ids on one line, and a tax item without a percent.
+- `tests/Unit/PayloadBuilderTest.php` — the old "tax_rate 7 from settings" assertion is removed from the metadata test. New: an order-driven rate (19 %/7 % dataset, setting 12 ignored) for `tax_rate` and `vat`, with `net + round(net × rate/100)` equal to `get_total()` in cents. Also 0 % for an order without tax lines, the setting kept while taxes are off, and the DomainException for a mixed order. An `afterEach` resets the tax switch.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/OrderTaxRateTest.php tests/Unit/PayloadBuilderTest.php → Tests:    22 passed (45 assertions)
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php → Tests:    49 passed (238 assertions)   (consumer of PayloadBuilder; fixture orders are untaxed, so they now send 0 instead of 19, and nothing asserts on it)
+composer lint → {"files":[], ...}  (clean)
+composer stan → [OK] No errors
+```
+tree: bb05c3ff0e22568d1693a371dc68e0eaccb22e95
+
+### Self-critique
+- `forOrder()` returns `?float` with null meaning "no single rate" instead of a value object or enum. It is the smallest shape that Step 3 (refusal) and Step 4 (`forCart`) can share, and the docblock names all three null causes.
+- I chose to throw `\DomainException` in PayloadBuilder over silently falling back to the setting for a mixed order ("a wrong invoice is worse than none"). Until Step 3 lands, a mixed order reaching `handle()` throws out of `process_payment`. WooCommerce's classic checkout catches it as an error notice, and the order stays pending. That window exists only between commits of this issue.
+- Rate ids are taken from the tax array keys whose value is not `''`. A rate with an amount of `0` still counts, so a configured 0 % rate row resolves to 0 %, the same as untaxed.
+- Least sure: a tax item without a percent (orders taxed before WC 3.7) makes the order unrepresentable. Such orders only reach the gateway via the pay-for-order page. I preferred refusing them to a live `WC_Tax` lookup, as the plan asks.
+- Fixture orders in CheckoutHandler/Gateway/Webhook tests are untaxed, so their payloads now carry `tax_rate` 0. Step 3 gives the shared fixture a consistent total.
+
+### Pressure-test questions for the reviewer
+1. Do products have to count by `subtotal` taxes rather than `total` taxes? LineItemMapper invoices the subtotal and a separate discount position, so a 100 % coupon (total tax 0) must keep the rate. Is there a WC case where `subtotal` taxes are missing but `total` taxes are present on a product line?
+2. A negative fee (WooCommerce splits its tax across the cart's rates) in a single-rate cart carries one rate id and counts normally. In a mixed cart it carries several ids, so the order is mixed either way. Is that right?
+3. `amounts()` in CheckoutHandler compares `tax_rate`, so an order mid-flight at upgrade (first payload sent with 19 from the setting, now 0/7) won't replay. This is the documented risk; the order fails safely to the reconciler.
+
+## Step 1 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal met: `OrderTaxRate::forOrder()` returns one rate / 0.0 / null; `PayloadBuilder` sends it as `invoice.tax_rate` and `client.vat` (setting only with taxes off); stubs carry `get_taxes()`, `WC_Order_Item_Tax`, `get_items('tax')`, switchable `wc_tax_enabled()` · Verify run (tree MATCH): `vendor/bin/pest tests/Unit/OrderTaxRateTest.php tests/Unit/PayloadBuilderTest.php` → 22 passed (45 assertions); `composer lint` → files [] (clean) · `composer stan` → [OK] No errors · every Verify case present (19 %, 7 %, 0 %, taxed shipping + fee, 100 % coupon, incl.-tax prices, 7+19 mixed, 19 % item + untaxed shipping, two rate ids) plus zero-amount and missing-percent cases · Review-hardest: zero-amount lines skipped by cents (`round($amount*100) === 0`), untaxed non-zero line counts 0 %, percent read only from the order's tax items (no `WC_Tax` anywhere in the diff) · line sources match `LineItemMapper` exactly (products by `get_subtotal()`, shipping and fees by `get_total()`, same `instanceof` guards) · conventions: Non-negotiables (one-rate invoice, refusal instead of wrong invoice), Framework correctness (strict_types, PHP 8.2 syntax, WC APIs), Tests & hygiene (stubs extended, not mocked), Static analysis · self-critique claims verified: null shape documented with all three causes; DomainException documented via `@throws` on `build()` and `resolveTaxRate()`; `'0'` amounts kept as a rate id (filter only drops `''`); untaxed fixtures in other tests now send 0 · scope: only the six listed files · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. Yes, subtotal taxes are the right source for products: `LineItemMapper.php:76` invoices `get_subtotal()` with a separate discount position, so the 100 % coupon case (total tax 0, subtotal tax 1.4) must keep 7 %, and the test pins it. WooCommerce's `WC_Order_Item_Product::set_taxes()` keeps taxes only when both `total` and `subtotal` are present (and raises a smaller `subtotal` to `total`), so a product line with only `total` taxes is stored with neither; in either case `taxesOf()` would then read `[]` and count the line as 0 %, which errs toward "mixed" (refusal), the safe side.
+2. Yes. A negative fee has a non-zero amount, so it counts; with one rate id it resolves to that rate, and in a mixed cart the order is already mixed through its product lines (and the fee's several ids return null on their own). Both outcomes are correct.
+3. Confirmed: `CheckoutHandler.php:311` puts `invoice.tax_rate` into the `amounts()` fingerprint, so an order whose first payload carried the old setting rate won't replay with a new rate and falls to the reconciler, as the plan's Risks line states. Nothing to fix in this step.
+
+## Step 1 — approved (2026-12-16)
+
+snagio: ticked

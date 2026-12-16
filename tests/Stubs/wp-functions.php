@@ -244,3 +244,14 @@ if (! function_exists('as_has_scheduled_action')) {
         return false;
     }
 }
+
+if (! function_exists('wc_tax_enabled')) {
+    /**
+     * WooCommerce's "Enable tax rates and calculations". On unless a test
+     * sets `$GLOBALS['vorgio_wc_test_tax_enabled']` to false.
+     */
+    function wc_tax_enabled(): bool
+    {
+        return $GLOBALS['vorgio_wc_test_tax_enabled'] ?? true;
+    }
+}
