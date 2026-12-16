@@ -114,3 +114,19 @@
 - **Review hardest:** that the currency refusal sits before `operationIdFor()` and every stored state, like the mixed-rate refusal. Also that the comparison is case-safe and reads the order's own currency, not the shop's current one.
 - **Risks:** A shop that runs a currency switcher can offer EUR and other currencies side by side, so the cart check must read the currency active at checkout. The pay-for-order page (no cart) relies on the `CheckoutHandler` refusal.
 - **Walkthrough:** short (classic checkout)
+
+### Step 6 — Keep the new WooCommerce functions and classes unscoped in the release build — ✅ done
+
+- **Goal:** The release build no longer prefixes the WooCommerce symbols that steps 1–5 started to use. This was found by the full suite (RED: `ScoperConfigTest`) and confirmed in `build/output/src`.
+  - **Functions:** `scoper.inc.php` `exclude-functions` covers `WC`, `get_woocommerce_currency` and `is_checkout_pay_page`. The pattern is case-sensitive, so `wc` does not match `WC`. Today the build rewrites `function_exists('…Vendor\is_checkout_pay_page')`.
+  - **Classes:** `exclude-classes` covers `WC_Cart`, `WC_Tax` and `WC_Order_Item_Tax`. Today the build writes `use Vorgio\WooCommerce\Vendor\WC_Cart` and the like into `Gateway.php` and `OrderTaxRate.php`. The `instanceof` checks would then always be false, and `WC_Tax::` calls would be fatal.
+  - **Test:** `ScoperConfigTest` gains a class check like the function check. Every global class the plugin source references (`use`, `instanceof`, `new`, static calls, `class_exists`) that PHP itself does not provide must match `exclude-classes`. A missing class then fails the test the way a missing function does.
+- **Files:** `scoper.inc.php`, `tests/Unit/ScoperConfigTest.php`
+- **Verify:**
+  - `vendor/bin/pest tests/Unit/ScoperConfigTest.php` passes.
+  - The new class check fails on the old config (seen failing first).
+  - After `composer build`, `grep -rn 'Vendor\\\\\(WC\|get_woocommerce_currency\|is_checkout_pay_page\)' build/output/src` prints nothing.
+  - `composer lint` is clean.
+- **Review hardest:** that the class check reads every way a class is referenced, including `use` imports and docblock-free `instanceof`. It must also not flag the plugin's own namespace or the scoped vendor's.
+- **Risks:** A pattern that is too broad could leave a vendor (Guzzle/SDK) symbol unscoped. Prefer exact names over prefixes.
+- **Walkthrough:** none

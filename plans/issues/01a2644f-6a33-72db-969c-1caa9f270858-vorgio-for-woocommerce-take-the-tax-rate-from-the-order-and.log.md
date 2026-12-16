@@ -527,3 +527,80 @@ Re-run after step 5: TC-6 (blocked last run), TC-2–TC-5 (surfaces step 5 chang
 
 ### Carry forward
 - none
+
+## Full suite (2026-12-16)
+
+- **Result:** RED — Tests: 1 failed, 228 passed (853 assertions). ScoperConfigTest: 'WC', 'get_woocommerce_currency', 'is_checkout_pay_page' (new calls in steps 4–5) are scoped by the release build.
+
+## Step 6 — started (2026-12-16)
+
+base_sha: 088e3b9eb0a9052a8b2a4856d98b44b4c7f53885
+mode: fresh
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.log.md
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+
+## Step 6 — implemented (2026-12-16)
+
+base_sha: 088e3b9eb0a9052a8b2a4856d98b44b4c7f53885
+
+### Changed
+- `scoper.inc.php` — `exclude-classes` gains `WC_Cart`, `WC_Order_Item_Tax`, `WC_Tax` (exact names); `exclude-functions` gains exact `WC`, `get_woocommerce_currency`, `is_checkout_pay_page`, with a comment that the regex is case-sensitive (`wc` ≠ `WC`). Exact names, no prefixes, so no vendor symbol can slip out of scoping.
+- `tests/Unit/ScoperConfigTest.php` — new class check: every global class `src` references (top-level `use` imports incl. aliases and comma lists, fully qualified `\Foo` in `new`/`instanceof`/static call/`extends`/`implements`/param, return and catch types, `class_exists()`/`interface_exists()` string literals) that PHP does not provide must match `exclude-classes`. Shared helpers `vorgio_test_scoper_config()` and `vorgio_test_scoper_entry_matches()` (regex entries as written, exact entries case-insensitive like PHP-Scoper's `SymbolRegistry`); the function check now uses the same matcher, so exact-name entries no longer go to `preg_match`.
+- `tests/Unit/ScoperConfigTest.php` — fixture test for the scanner itself: proves it reads each reference form above and skips namespaced imports (plugin and vendor), `use function`/`use const`, a trait `use`, a closure `use (…)`, unqualified local classes, namespaced `class_exists()` strings, `\sprintf(` and `\PHP_EOL`.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/ScoperConfigTest.php (old config, new class check) → FAILED … +[0 => 'WC_Cart', 1 => 'WC_Order_Item_Tax', 2 => 'WC_Tax'] (function check also RED: WC, get_woocommerce_currency, is_checkout_pay_page)
+vendor/bin/pest tests/Unit/ScoperConfigTest.php → Tests:    3 passed (3 assertions)
+composer lint → {"files":[]} (clean)
+composer stan → [OK] No errors
+```
+composer build → ==> Built …/dist/vorgio-for-woocommerce-0.1.0.zip; then grep -rn 'Vendor\\\(WC\|get_woocommerce_currency\|is_checkout_pay_page\)' build/output/src → no output (exit 1); build/output/src/Gateway.php and Checkout/OrderTaxRate.php show `use WC_Cart;` / `use WC_Tax;` / `WC()` / `is_checkout_pay_page()` unprefixed · tree eacebdf44de6dc69e696cb0001b0c8b3484fca75
+tree: eacebdf44de6dc69e696cb0001b0c8b3484fca75
+
+Note: `scoper.inc.php` lies outside the php-cs-fixer finder (`src`, `tests`), so `composer lint` covers only the test file; the config change is three list entries and a comment.
+
+### Self-critique
+- First draft counted every single-segment fully qualified name as a class; `\sprintf(` and `\PHP_EOL` would have been flagged. Now a FQN followed by `(` (not after `new`) is a call, and an ALL-CAPS FQN not after `new`/`instanceof` and not followed by `::` is a constant. Least sure: an all-caps global class name (e.g. `\WC` as a class) used only as a type would be skipped — none exists in WordPress/WooCommerce class names the plugin uses.
+- Unqualified class names in a namespaced file resolve to that namespace and are intentionally not read; `src` has no file in the global namespace. A future global-namespace file under `src` would need the unqualified form added.
+- Considered a broader `/^WC_/` regex for classes (simpler); rejected per the step's risk note — exact names keep the list honest and the test now forces each new one to be added.
+- Did not extend the function scanner to fully qualified calls (`\WC()`); out of scope, and `src` uses none.
+
+### Pressure-test questions for the reviewer
+1. Does the fixture in "reads every way the source can reference a global class" cover a form `src` could plausibly use that the scanner still misses (e.g. `static fn (): \Foo`, attributes `#[\Foo]`)? Attributes are FQN tokens and would be read as classes.
+2. Is the case-insensitive exact-name match right for both lists? Confirmed in `vendor/humbug/php-scoper/src/Symbol/SymbolRegistry.php` (`strtolower` for classes and functions, not constants).
+3. Does anything in the scoped vendor tree define or call a global named `WC_Cart`/`WC_Tax`/`WC_Order_Item_Tax`/`WC`/`get_woocommerce_currency`/`is_checkout_pay_page` that should have stayed prefixed? (grep of the vendor sources: none.)
+
+## Step 6 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `tests/Unit/ScoperConfigTest.php:200` — the top-level `use` scanner read group imports wrong: `use Vorgio\Grouped\{First, Second}` reported `Second` as global, `use Single\{A}` reported `Single` (a false RED, not a miss; `src` has no group import today). A `{` in the import now discards the statement; fixture gains both forms (`:67-68`). +12/−2 lines — `vendor/bin/pest tests/Unit/ScoperConfigTest.php` → 3 passed; `composer lint` clean; `composer stan` → [OK] No errors
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `exclude-classes` has exact `WC_Cart`, `WC_Order_Item_Tax`, `WC_Tax`; `exclude-functions` has exact `WC`, `get_woocommerce_currency`, `is_checkout_pay_page` (no prefix patterns, so no vendor symbol unscoped) · `vendor/bin/pest tests/Unit/ScoperConfigTest.php` → 3 passed; same file against the base `scoper.inc.php` (088e3b9) → 2 failed (`WC`; `WC_Cart`, `WC_Order_Item_Tax`, `WC_Tax`), config restored · `composer build` + grep (logged, unaffected: only deploy/pending/…md changed) · `composer lint` clean · `composer stan` [OK] No errors · conventions: Non-negotiables (scoped vendor: source changed, not build output), Tests & hygiene, Static analysis · self-critique: FQN-call and ALL-CAPS-constant heuristics confirmed in the scanner and fixture; unqualified names correctly ignored in namespaced files · walkthrough n/a (`none`)
+
+### Answers to the pressure-test questions
+1. `static fn (): \Foo` and `#[\Foo]` are both `T_NAME_FULLY_QUALIFIED` not followed by `(` (an attribute with args, `#[\Foo(…)]`, would be skipped as a "call" — `src` has no attributes, accepted). The one real gap was group `use` imports, fixed in review above.
+2. Yes: `vendor/humbug/php-scoper/src/Symbol/SymbolRegistry.php:97` lowercases the symbol for exact matching, `:104` runs the regex on the original symbol — matches `vorgio_test_scoper_entry_matches()` (exact = `strcasecmp`, regex as written).
+3. No: grep of `vendor/vorgio`, `vendor/guzzlehttp`, `vendor/psr` for the six names (and `function WC`) → no hits.
+
+## Step 6 — approved (2026-12-16)
+
+snagio: ticked

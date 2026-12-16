@@ -67,18 +67,25 @@ return [
     // Don't scope class symbols loaded by WordPress core / WC at runtime.
     'exclude-classes' => [
         'WC_Payment_Gateway',
+        'WC_Cart',
         'WC_Order',
         'WC_Order_Item_Product',
         'WC_Order_Item_Shipping',
         'WC_Order_Item_Fee',
+        'WC_Order_Item_Tax',
+        'WC_Tax',
         '/^WP_/',
     ],
 
     // Global WordPress / WooCommerce / Action Scheduler functions. A call or
     // a `function_exists()` check left out here is rewritten to the prefixed
-    // name, which no plugin defines.
+    // name, which no plugin defines. The pattern is case-sensitive: `wc` does
+    // not cover `WC()`, so that one is listed by its exact name.
     'exclude-functions' => [
         '/^(as_|get_bloginfo$|wp|wc|do_action|apply_filters|add_action|add_filter|esc_|__|_e|_x|register_|sanitize_|get_option|update_option|delete_option|plugin_dir_|home_url|admin_url|wp_die|current_user_can|wp_send_json|wp_nonce_|wp_verify_)/',
+        'WC',
+        'get_woocommerce_currency',
+        'is_checkout_pay_page',
     ],
 
     'exclude-constants' => [
