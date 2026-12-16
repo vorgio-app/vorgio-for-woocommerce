@@ -787,3 +787,25 @@ Goal and every bullet (invoice_sent trigger → configured status via the shared
 ## Step 8 — approved (2026-12-16)
 
 snagio: ticked
+commit: 818da88
+
+## Browser test (2026-12-16)
+
+- **Result:** PASSED — re-run after Steps 6–8: classic checkout ends on-hold, a lost first answer is taken over on the same order and gets the invoice-sent status (Processing, default trigger), and a changed-cart orphan is cancelled by the reconciler
+- **Guide:** plans/issues/browser-tests/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+- **Base URL / roles:** http://localhost:8080 · guest (classic checkout), admin (order screen); app checked through its DB (`accounting_local`)
+- **AC source:** plan + snapshot 2026-12-15 (fresh); TC-3 derived; TC-2's end status follows the Step 8 decision (default trigger → Processing instead of On hold)
+- **Tested by:** Claude (Playwright MCP)
+
+Re-run selection: TC-1, TC-2, TC-3, as the classic-checkout surface changed in Steps 6 and 8 (`CheckoutHandler` marker and takeover status, `OrphanReconciler` race note) and their reviews hold no walkthrough table of it.
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | classic checkout still ends on-hold, payload meta removed | PASS | order 34 On hold, TEST-27 + "View in Vorgio →", payload and in-flight marker gone, no sent mark, no reconcile action |
+| TC-2 | lost first answer + changed billing → replay → invoice + note | PASS | order 35 Failed (TEST-28 in app, action 18 pending) → street changed → order-received/35, Processing (default trigger, Step 8), TEST-28 panel, D4 note with the conditional "earlier note" sentence, "was sent with an earlier checkout attempt" note, payload gone, `_vorgio_sent_applied_invoice` set; 1 invoice for order 35; action 18 run → no-op |
+| TC-3 | derived negative: changed amounts never take over; orphan cancelled | PASS | order 36 failed (TEST-29), 2nd item → new order 37 On hold TEST-30; action 19 run → TEST-29 cancelled by TEST-31, cancel note on order 36 (still Failed), op id + payload cleared; TEST-30 not cancelled |
+
+Setup: a temporary mu-plugin in the shop volume (hooks `vorgio_wc_sdk_client`, drops one answer after it reached the app, SDK retries off) produced the lost answers; removed afterwards, the one-shot option was consumed. Team `studio-becker` `teams.plan` raised from `free` to `studio` for the run and restored to `free`. Console: 0 errors, 0 warnings; network: no 4xx/5xx (two dashboard widget requests aborted by navigation).
+
+### Carry forward
+- none
