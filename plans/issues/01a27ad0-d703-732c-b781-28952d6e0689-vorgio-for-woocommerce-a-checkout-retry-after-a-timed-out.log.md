@@ -232,3 +232,90 @@ Goal per the logged Decision C (overrides Goal bullet 1): drop only on 4xx ≠ 4
 ## Step 2 — approved (2026-12-16)
 
 snagio: ticked
+commit: a6e647c
+
+## Decision (2026-12-16)
+
+**App branch stacked (orchestrator, 2026-12-16).** `issue/01a27ad0-d703-732c-b781-28952d6e0689` in ../vorgio-app is taken from `issue/01a2644f-69c7-73ac-9bcc-6f6c83f2c99f` (unmerged), not from `main` as Step 3 says: the local app serves both changes for Step 5's walkthrough, and the plugin needs the invoice `url` of the earlier branch anyway. Merge order at deploy: the earlier branch first.
+
+## Step 3 — started (2026-12-16)
+
+base_sha: 8bf63b894df9c96d57ceab98a18ef78de7d375ed
+repo: ../vorgio-app (this step's files live there, branch issue/01a27ad0-d703-732c-b781-28952d6e0689; plugin HEAD a6e647c029b19b653f7a5be989a543af3b82ff46)
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+app dirty: none
+
+## Step 3 — implemented (2026-12-16)
+
+base_sha: 8bf63b8 (../vorgio-app; full sha in "Step 3 — started")
+repo: ../vorgio-app (uncommitted on branch issue/01a27ad0-d703-732c-b781-28952d6e0689; review with `git -C ../vorgio-app diff 8bf63b8`; the new test file is intent-to-add)
+
+### Changed
+- `../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php` — `index()` applies `?metadata[<key>]=<value>` after the drafts switch and before the cursor paging, ANDed per key. `metadataFilter()` validates via `$request->validate`: `metadata` sometimes|array plus a closure that refuses any key not matching `\A[a-z0-9_]{1,40}\z` (the injection guard: the key lands in the JSON path), `metadata.*` required|string|max:500 (empty value and nested arrays → 422, RFC 7807 `validation-failed` via the existing handler). `whereMetadataEquals()` takes the grammar's own JSON extraction (`wrap('metadata->key')`) and compares with a bound value: MariaDB/MySQL `CAST(<extract> AS BINARY) = CAST(? AS BINARY)` (exact, case-sensitive, no PAD SPACE), SQLite `CAST(<extract> AS TEXT) = ?` (its `json_extract` keeps an int an INTEGER). `whereRaw` is a plain AND on the `Invoice::query()` builder, so `TenantScope` / `ModeScope` still apply. Scribe docblock: description of the filter (AND, exact string, int match, key rule, 422, combines with include/paging, not indexed → scan of the team's invoices of the token's mode) and `@queryParam metadata[wc_order_id] string … Example: 4711`.
+- `../vorgio-app/tests/Feature/Api/V1/InvoiceMetadataFilterTest.php` (new) — wc_order_id filter returns only that invoice; integer-looking value matches a stored int (and not `47110` / `"04711"`); exact case-sensitive match (not `woocommerce`, not `"WooCommerce "`); two keys ANDed; 422 problem for upper-case key, quote/SQL key, dotted key, 41-char key, `metadata=1`, empty value, nested value; another team's invoice with the same metadata never appears; live token sees only the live one, the same token switched to test mode only the test one; combines with `limit` + cursor (2 + 1 across two pages, draft hidden) and `include=drafts` (4); the generated OpenAPI lists `metadata[wc_order_id]` and the description. Written first: 11 of 13 failed before the controller change (the team and mode cases pass without a filter too — they are regression locks).
+- `../vorgio-app/.scribe/endpoints/01.yaml`, `.scribe/endpoints.cache/01.yaml`, `public/api-reference/{index.html,openapi.yaml,collection.json}` — regenerated with `APP_URL=https://vorgio.app php artisan scribe:generate`; a second run left them byte-identical.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+php artisan test tests/Feature/Api/V1/InvoiceMetadataFilterTest.php → {"tool":"pest","result":"passed","tests":15,"passed":15,"assertions":71}
+php artisan test tests/Feature/Api/V1/CursorPaginationTest.php → {"tool":"pest","result":"passed","tests":1,"passed":1,"assertions":9}
+php artisan test --compact tests/Feature/Api/V1/OpenApiDocsTest.php → {"tool":"pest","result":"passed","tests":21,"passed":21,"assertions":173} (extra: the regenerated spec still serves; run before the last controller edit, which changed no docblock)
+vendor/bin/pint --dirty --format agent → {"tool":"pint","result":"passed"}
+vendor/bin/phpstan analyse app/Http/Controllers/Api/V1/InvoiceController.php --memory-limit=2G --no-progress → {"tool":"phpstan","result":"passed","errors":0}
+vendor/bin/phpstan analyse --memory-limit=2G (../vorgio-app whole project) → {"tool":"phpstan","result":"passed","errors":0}
+composer stan (plugin whole project, unchanged by this step) → [OK] No errors
+```
+MariaDB 10.11.6 (local dev DB, read-only tinker probe): the built query `select * from invoices where CAST(json_unquote(json_extract(metadata, '$."wc_order_id"')) AS BINARY) = CAST(? AS BINARY)` runs; int `15` vs `"15"` → 1, `"abc"` vs `ABC` → 0, `"abc "` vs `abc` → 0, `"Müller"` vs `Müller` → 1. Without the BINARY cast MariaDB matched `ABC` and `"abc "` (utf8mb4_unicode_ci, PAD SPACE) — why the cast is there.
+tree: 7fb5189981c5d4c90b162047dfa4f20f3e118c3c (plugin, loop files excluded)
+app tree: cfa32e421a1b808bf05049118c1b269ab34a37fb (../vorgio-app working tree incl. untracked, `git add -A` into a temp index + `write-tree`)
+
+### Self-critique
+- Rejected Laravel's plain `where('metadata->key', $value)`: on SQLite an int never equals a text binding, on MariaDB it is case-insensitive and pads spaces. Rejected one shared expression: `CAST(… AS BINARY)` gets NUMERIC affinity in SQLite (`'abc' = 'ABC'` → both 0 → true), and MariaDB has no `CAST AS BLOB`/`TEXT`. So a two-way driver switch; any non-sqlite driver takes the MySQL form (pgsql is not used anywhere in the app).
+- A stored boolean/float/object compares by its extracted text, which differs by driver (`true` vs `1`). Documented as string equality; the plugin filters only `wc_order_id` (int) and strings.
+- Validation lives in a private controller helper rather than a FormRequest: no API GET in the app has one, and the rules are three lines. Scribe therefore does not infer the param from the rules; the `@queryParam` carries it (an OpenAPI test locks it).
+- Least sure: the MariaDB path is proven by the manual probe only — the test suite runs on SQLite. Also no upper bound on the number of keys (each is one more condition on the same scan).
+
+### Pressure-test questions for the reviewer
+1. Can any request reach `wrap('metadata->'.$key)` with a key that skipped the closure? (validate throws before `index()` iterates; `metadata.*` and the closure cover integer keys like `metadata[0]=x` → key "0" passes the pattern and is a harmless path.)
+2. Is the BINARY/TEXT switch right for prod's database server (MariaDB like dev, or MySQL 8)? `CAST(json_unquote(...) AS BINARY)` behaves the same on MySQL 8.
+3. Does the `whereRaw` keep `TenantScope` / `ModeScope` (global scopes are added at query build; the filter is an AND, never an `orWhere`)? Both tests prove it on SQLite.
+
+## Step 3 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `index()` filters by `metadata[<key>]=<value>` (AND per key), key whitelist `\A[a-z0-9_]{1,40}\z` checked before the key reaches `wrap()`, value only as a binding, `whereRaw` on `Invoice::query()` so `TenantScope`/`ModeScope` still apply; Scribe docblock (incl. the no-index note) and regenerated `.scribe/` + `public/api-reference/` match it; all six required tests are there (plus case/padding, cursor+drafts, OpenAPI). Tree MATCH; fast Verify run by me in `../vorgio-app`: `php artisan test tests/Feature/Api/V1/InvoiceMetadataFilterTest.php tests/Feature/Api/V1/CursorPaginationTest.php tests/Feature/Api/V1/OpenApiDocsTest.php` → passed 37/37 (253 assertions); `vendor/bin/pint --test` on the two PHP files → passed; `vendor/bin/phpstan analyse app/Http/Controllers/Api/V1/InvoiceController.php` → 0 errors (tests are outside the app's phpstan `paths`, baseline untouched); plugin `composer stan` → [OK] No errors. Read-only MariaDB probe (local dev, driver `mysql`): `wrap('metadata->wc_order_id')` → `json_unquote(json_extract(`metadata`, '$."wc_order_id"'))`; BINARY comparison int 4711 vs '4711' → 1, 'abc' vs 'ABC' → 0, 'abc ' vs 'abc' → 0, 'Müller' → 1, 47110 vs '4711' → 0. Conventions: Non-negotiables (server contract is this change; no secrets/PII), Framework correctness, Tests & hygiene (app's own: Pint, Larastan, per-file tests), Static analysis. Self-critique claims verified (driver switch, validation helper, `@queryParam` locked by the OpenAPI test). Walkthrough: n/a (none).
+
+### Answers to the pressure-test questions
+1. No. `metadataFilter()` calls `$request->validate()`, which throws a 422 before `index()` iterates; the closure covers every key of the `metadata` array, and `metadata` that is not an array fails `array` first. An integer key (`metadata[0]=x`, `metadata[]=x`) passes the pattern and is coerced to "0" (the controller has no `strict_types`), giving the harmless path `'$."0"'` (probed: `wrap('metadata->0')`).
+2. Yes. `.env.example` sets `DB_CONNECTION=mariadb`; every non-sqlite driver (`mariadb`, `mysql`) takes the `CAST(... AS BINARY) = CAST(? AS BINARY)` branch, and the probe above on the local MariaDB shows the exact, case-sensitive, no-pad behaviour. MySQL 8 has the same `json_unquote`/`CAST AS BINARY` semantics.
+3. Yes. The filter is a plain `whereRaw` (AND) on `Invoice::query()`; global scopes are applied when the query is built and never OR-ed with it. The tests "never returns another team's invoice" and "keeps test and live mode apart" pass with the filter applied.
+
+## Step 3 — approved (2026-12-16)
+
+- App commit: `c24702c` (../vorgio-app, branch `issue/01a27ad0-d703-732c-b781-28952d6e0689`)
+
+## Step 3 — approved (2026-12-16)
+
+snagio: ticked

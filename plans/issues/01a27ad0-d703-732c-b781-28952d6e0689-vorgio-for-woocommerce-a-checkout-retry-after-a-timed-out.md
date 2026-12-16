@@ -78,7 +78,7 @@
 - **Risks:** none beyond `CheckoutHandler`.
 - **Walkthrough:** none
 
-### Step 3 — App: GET /v1/invoices filters by metadata — ⬜ todo
+### Step 3 — App: GET /v1/invoices filters by metadata — ✅ done
 
 - **Goal:** Triage item 2, part 1, in `../vorgio-app` on a new branch `issue/01a27ad0-d703-732c-b781-28952d6e0689` taken from `main`.
   - `InvoiceController::index` accepts `metadata[<key>]=<value>` (one or more keys, string equality on the invoice's JSON `metadata`, keys limited to `[a-z0-9_]{1,40}`). It is combined with the existing `include` and cursor paging, and still scoped to the token's team and mode.
