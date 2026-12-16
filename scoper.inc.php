@@ -60,8 +60,12 @@ return [
     ],
 
     // Plugin code stays in the original namespace; only `vendor/` is scoped.
+    // WooCommerce's own namespaced classes (e.g. the blocks payment API) are
+    // loaded by WooCommerce at runtime, never bundled: a prefixed reference
+    // to one of them names a class nobody defines.
     'exclude-namespaces' => [
         'Vorgio\\WooCommerce',
+        'Automattic\\WooCommerce',
     ],
 
     // Don't scope class symbols loaded by WordPress core / WC at runtime.

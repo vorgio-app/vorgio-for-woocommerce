@@ -121,6 +121,128 @@ it('reads every way the source can reference a global class, and nothing else', 
 });
 
 /**
+ * A namespaced class from outside the bundled vendor is rewritten to
+ * `Vorgio\WooCommerce\Vendor\<name>` unless `exclude-namespaces` covers its
+ * namespace: extending such a class is then fatal at load. Every namespaced
+ * class the source references must either be bundled (and so scoped on
+ * purpose) or sit in an excluded namespace.
+ */
+it('leaves every namespaced class the source references from outside the bundle unscoped', function () {
+    $scoped = vorgio_test_unbundled_scoped_classes(
+        vorgio_test_namespaced_class_references(__DIR__.'/../../src'),
+        vorgio_test_scoper_config()['exclude-namespaces'],
+    );
+
+    expect($scoped)->toBe([]);
+});
+
+it('leaves the WooCommerce block-checkout payment API unscoped', function () {
+    $scoped = vorgio_test_unbundled_scoped_classes([
+        'Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType',
+        'Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry',
+    ], vorgio_test_scoper_config()['exclude-namespaces']);
+
+    expect($scoped)->toBe([]);
+});
+
+it('reads every way the source can reference a namespaced class, and reports only the unbundled, unexcluded ones', function () {
+    $dir = sys_get_temp_dir().'/vorgio-scoper-'.bin2hex(random_bytes(4));
+    mkdir($dir);
+    file_put_contents($dir.'/Sample.php', <<<'PHP'
+        <?php
+        namespace Vorgio\WooCommerce\Sample;
+
+        use Vorgio\WooCommerce\Gateway;
+        use Vorgio\Exception\VorgioException;
+        use \GuzzleHttp\Client;
+        use Psr\Http\Message\RequestInterface as Request, Foreign\Imported;
+        use Foreign\Grouped\{First, Sub\Second as Aliased};
+        use Global_Import;
+        use function Foreign\helper;
+        use const Foreign\FLAG;
+
+        class Sample extends \Foreign\Base\Extended implements \Foreign\Implemented
+        {
+            use LocalTrait;
+
+            public function run(\Foreign\Typed $param): ?\Foreign\Returned
+            {
+                $fn = function () use ($param) {
+                    return $param;
+                };
+                $a = new \Foreign\Constructed();
+                $b = $param instanceof \Foreign\Checked;
+                $c = \Foreign\Statics::call();
+                $d = class_exists('Foreign\Probed') && interface_exists('\\Foreign\\Probed_Interface');
+                $e = class_exists('Global_Probed');
+                $f = \Foreign\helper_call(\Foreign\CONSTANT_VALUE);
+                $g = new Relative\Local();
+                $h = \Automattic\WooCommerce\Utilities\FeaturesUtil::class;
+                try {
+                } catch (\Foreign\Caught $exception) {
+                }
+
+                return $a;
+            }
+        }
+        PHP);
+
+    try {
+        $names = vorgio_test_namespaced_class_references($dir);
+    } finally {
+        unlink($dir.'/Sample.php');
+        rmdir($dir);
+    }
+
+    expect($names)->toBe([
+        'Automattic\WooCommerce\Utilities\FeaturesUtil',
+        'Foreign\Base\Extended',
+        'Foreign\Caught',
+        'Foreign\Checked',
+        'Foreign\Constructed',
+        'Foreign\Grouped\First',
+        'Foreign\Grouped\Sub\Second',
+        'Foreign\Implemented',
+        'Foreign\Imported',
+        'Foreign\Probed',
+        'Foreign\Probed_Interface',
+        'Foreign\Returned',
+        'Foreign\Statics',
+        'Foreign\Typed',
+        'GuzzleHttp\Client',
+        'Psr\Http\Message\RequestInterface',
+        'Vorgio\Exception\VorgioException',
+        'Vorgio\WooCommerce\Gateway',
+    ]);
+
+    expect(vorgio_test_unbundled_scoped_classes($names, ['Vorgio\WooCommerce', 'Automattic\WooCommerce']))->toBe([
+        'Foreign\Base\Extended',
+        'Foreign\Caught',
+        'Foreign\Checked',
+        'Foreign\Constructed',
+        'Foreign\Grouped\First',
+        'Foreign\Grouped\Sub\Second',
+        'Foreign\Implemented',
+        'Foreign\Imported',
+        'Foreign\Probed',
+        'Foreign\Probed_Interface',
+        'Foreign\Returned',
+        'Foreign\Statics',
+        'Foreign\Typed',
+    ]);
+    // An exclusion matches as PHP-Scoper does, by substring: `Automattic\WooCommerceBlocks` stays unscoped too.
+    expect(vorgio_test_unbundled_scoped_classes([
+        'Automattic\WooCommerce\Utilities\FeaturesUtil',
+        'Automattic\WooCommerceBlocks\Foo',
+        'Automattic\Jetpack\Bar',
+    ], ['Automattic\WooCommerce']))->toBe([
+        'Automattic\Jetpack\Bar',
+    ]);
+    // A bundled namespace covers its sub-namespaces only: `PsrExtra\…` is no PSR package.
+    expect(vorgio_test_unbundled_scoped_classes(['PsrExtra\Foo\Bar'], []))->toBe(['PsrExtra\Foo\Bar']);
+});
+
+/**
  * The PHP-Scoper config, as the build reads it.
  *
  * @return array<string, mixed>
@@ -248,6 +370,173 @@ function vorgio_test_global_class_references(string $dir): array
         }
     }
 
+    $names = array_values(array_unique($names));
+    sort($names);
+
+    return $names;
+}
+
+/**
+ * Namespaces of the packages the build bundles and scopes on purpose (the
+ * `vendor/` finders in `scoper.inc.php`: the SDK, Guzzle, PSR). A reference
+ * into one of them is meant to be prefixed; the plugin's own
+ * `Vorgio\WooCommerce\…` falls under `Vorgio` too and is excluded anyway.
+ *
+ * @return array<int, string>
+ */
+function vorgio_test_bundled_namespaces(): array
+{
+    return ['Vorgio', 'GuzzleHttp', 'Psr'];
+}
+
+/**
+ * Whether a namespace (or a sub-namespace of it) holds `$class`: `Foo\Bar`
+ * covers `Foo\Bar\Baz` and `Foo\Bar\Sub\Baz`, not `Foo\BarBaz\Qux`. Compared
+ * case-insensitively. An entry in slashes or tildes is a regex matched
+ * against the class's namespace.
+ *
+ * With `$asScoper`, an entry matches as PHP-Scoper's `exclude-namespaces`
+ * does (`NamespaceRegistry::isRegisteredNamespace`): wherever the lowercased
+ * entry occurs in the lowercased namespace, so `Foo\Bar` also covers
+ * `Foo\BarBaz\Qux` and `Pre\Foo\Bar`.
+ */
+function vorgio_test_namespace_covers(string $namespace, string $class, bool $asScoper = false): bool
+{
+    $classNamespace = substr($class, 0, (int) strrpos($class, '\\'));
+    if (strlen($namespace) > 1 && in_array($namespace[0], ['/', '~'], true)) {
+        return preg_match($namespace, $classNamespace) === 1;
+    }
+
+    if ($asScoper) {
+        return str_contains(strtolower($classNamespace), strtolower(trim($namespace, '\\')));
+    }
+
+    return str_starts_with(strtolower($classNamespace.'\\'), strtolower(trim($namespace, '\\').'\\'));
+}
+
+/**
+ * The names in `$names` that PHP-Scoper would prefix although no bundled
+ * package defines them: neither in a bundled namespace nor covered by an
+ * `exclude-namespaces` entry.
+ *
+ * @param  array<int, string>  $names
+ * @param  array<int, string>  $excludedNamespaces
+ * @return array<int, string>
+ */
+function vorgio_test_unbundled_scoped_classes(array $names, array $excludedNamespaces): array
+{
+    $covered = static fn (string $name, array $namespaces, bool $asScoper): bool => array_filter(
+        $namespaces,
+        static fn (string $namespace): bool => vorgio_test_namespace_covers($namespace, $name, $asScoper),
+    ) !== [];
+
+    return array_values(array_filter(
+        $names,
+        static fn (string $name): bool => ! $covered($name, $excludedNamespaces, true) && ! $covered($name, vorgio_test_bundled_namespaces(), false),
+    ));
+}
+
+/**
+ * Namespaced class names in the PHP files under `$dir`, without the leading
+ * backslash: names imported with a top-level `use` (group imports expanded),
+ * names written fully qualified (`\Foo\Bar` in `new`, `instanceof`, a static
+ * call or `::class`, a type, a `catch`, `extends` / `implements`), and names
+ * passed to `class_exists()` / `interface_exists()` as a string literal.
+ *
+ * A single-segment name is global (see `vorgio_test_global_class_references`).
+ * A relative name (`Sub\Foo`, `Foo`) resolves into the file's own namespace
+ * or through an import, and that import is already listed, so neither adds
+ * a name of its own.
+ *
+ * @return array<int, string>
+ */
+function vorgio_test_namespaced_class_references(string $dir): array
+{
+    $names = [];
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
+    foreach ($files as $file) {
+        if ($file->getExtension() !== 'php') {
+            continue;
+        }
+
+        $tokens = array_values(array_filter(
+            token_get_all((string) file_get_contents($file->getPathname())),
+            static fn ($token): bool => ! is_array($token) || ! in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true),
+        ));
+        $isName = static fn ($token): bool => is_array($token) && in_array($token[0], [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED], true);
+        $depth = 0;
+        foreach ($tokens as $i => $token) {
+            if ($token === '{' || (is_array($token) && in_array($token[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))) {
+                $depth++;
+
+                continue;
+            }
+            if ($token === '}') {
+                $depth--;
+
+                continue;
+            }
+            if (! is_array($token)) {
+                continue;
+            }
+
+            // A top-level import; `use` inside a class body is a trait, `use function` / `use const` no class.
+            if ($token[0] === T_USE && $depth === 0) {
+                $next = $tokens[$i + 1] ?? null;
+                if (is_array($next) && in_array($next[0], [T_FUNCTION, T_CONST], true)) {
+                    continue;
+                }
+                $prefix = '';
+                $expectName = true;
+                for ($j = $i + 1; isset($tokens[$j]) && $tokens[$j] !== ';'; $j++) {
+                    $part = $tokens[$j];
+                    if (is_array($part) && $part[0] === T_NS_SEPARATOR && ($tokens[$j + 1] ?? null) === '{') {
+                        // `use Foo\{A, B}`: the name just read is the group's prefix, not an import.
+                        $prefix = array_pop($names).'\\';
+
+                        continue;
+                    }
+                    if ($part === '}') {
+                        $prefix = '';
+                    }
+                    if ($expectName && $isName($part)) {
+                        $names[] = $prefix.ltrim($part[1], '\\');
+                    }
+                    $expectName = $part === ',' || $part === '{';
+                }
+
+                continue;
+            }
+
+            if ($token[0] === T_NAME_FULLY_QUALIFIED) {
+                $previous = $tokens[$i - 1] ?? null;
+                $next = $tokens[$i + 1] ?? null;
+                $afterNew = is_array($previous) && in_array($previous[0], [T_NEW, T_INSTANCEOF], true);
+                $isStatic = is_array($next) && $next[0] === T_DOUBLE_COLON;
+                $short = substr($token[1], (int) strrpos($token[1], '\\') + 1);
+                // `\Foo\bar(…)` is a function call, `\Foo\BAR` a constant: neither is a class.
+                $isCall = $next === '(' && ! $afterNew;
+                $isConstant = ! $afterNew && ! $isStatic && preg_match('/^[A-Z0-9_]+$/', $short) === 1;
+                if (! $isCall && ! $isConstant) {
+                    $names[] = ltrim($token[1], '\\');
+                }
+
+                continue;
+            }
+
+            $argument = $tokens[$i + 2] ?? null;
+            if ($token[0] === T_STRING
+                && in_array($token[1], ['class_exists', 'interface_exists'], true)
+                && ($tokens[$i + 1] ?? null) === '('
+                && is_array($argument) && $argument[0] === T_CONSTANT_ENCAPSED_STRING) {
+                // In the literal, `\\` is one backslash; a lone `\` before a letter stays as written.
+                $names[] = ltrim(str_replace('\\\\', '\\', trim($argument[1], '\'"')), '\\');
+            }
+        }
+    }
+
+    // Single-segment names are global and belong to the other helper.
+    $names = array_filter($names, static fn (string $name): bool => str_contains($name, '\\'));
     $names = array_values(array_unique($names));
     sort($names);
 
