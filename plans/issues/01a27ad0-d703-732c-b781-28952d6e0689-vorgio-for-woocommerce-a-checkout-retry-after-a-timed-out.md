@@ -156,7 +156,7 @@
 - **Risks:** an order from before this release that has no invoice id but got webhooks before; it is now left alone.
 - **Walkthrough:** none (webhooks cannot reach the local http shop)
 
-### Step 7 — App docs: the Shop-Checkout preset by its real name; a complete ability table — ⬜ todo
+### Step 7 — App docs: the Shop-Checkout preset by its real name; a complete ability table — ✅ done
 
 - **Goal:** the docs leftover, in `../vorgio-app` on branch `issue/01a27ad0-d703-732c-b781-28952d6e0689`.
   - Every "Payment-provider integration" / German equivalent preset reference in `prezet/` (EN + DE pages and `SUMMARY*.md`) names the preset as the token page shows it ("Shop checkout (one-shot)" / "Shop-Checkout (einmalig)") and its real abilities. Formal "Sie" in German.
@@ -166,4 +166,23 @@
 - **Verify:** docs-only step; `cd ../vorgio-app && grep -rn "Payment-provider integration" prezet README.md` finds no preset reference, and `php artisan test tests/Feature/LocaleParityTest.php` stays green.
 - **Review hardest:** no sentence now claims an ability the preset lacks, or the other way round (compare with `ApiTokens::presets()`); the README table against the route list.
 - **Risks:** none.
+- **Walkthrough:** none
+
+### Step 8 — Plugin: a takeover applies the invoice-sent status the ignored webhook missed — ⬜ todo
+
+- **Goal:** the Step 6 review finding (latest `Decision`).
+  - When a retry takes over an earlier attempt's invoice (the 409 replay succeeds), `CheckoutHandler` applies what the `invoice.sent` webhook would have done for the order, through the same code the webhook uses (extract a shared method; no copy of the trigger rules). So with fulfilment trigger `invoice_sent` the order moves on as configured.
+  - With another trigger, the status is unchanged.
+  - Applying it twice is harmless: a later redelivered `invoice.sent` for the now-own invoice must not add a second note or status change.
+  - The takeover order note adds that an earlier "not this order's invoice" note referred to this invoice.
+  - `readme.txt` Unreleased line.
+  - Tests, failing first:
+    - a takeover with trigger `invoice_sent` reaches the configured status;
+    - with trigger `invoice_paid` it stays on-hold;
+    - a following `invoice.sent` webhook for that invoice changes nothing more;
+    - a normal (non-takeover) checkout is unchanged.
+- **Files:** `src/Checkout/CheckoutHandler.php`, `src/Webhook/WebhookController.php` (shared method), `tests/Unit/CheckoutHandlerTest.php`, `tests/Unit/WebhookControllerTest.php`, `readme.txt`
+- **Verify:** `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php && vendor/bin/pest tests/Unit/WebhookControllerTest.php && composer stan && composer lint`: green.
+- **Review hardest:** `process_payment` returns after the takeover and WooCommerce then sets on-hold / redirects. The status change must not be overwritten by the gateway's own on-hold, and it must not mark the order paid.
+- **Risks:** fulfilment status set during checkout may fire WooCommerce's processing emails earlier than before for these rare orders.
 - **Walkthrough:** none

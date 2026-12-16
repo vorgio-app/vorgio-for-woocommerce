@@ -620,3 +620,93 @@ Review hardest: `CreateCheckout.php:196` dispatches `InvoiceSent` inside the API
 ## Step 6 — approved (2026-12-16)
 
 snagio: ticked
+commit: e8e8f39
+
+## Decision (2026-12-16)
+
+**Takeover applies the sent trigger (user, 2026-12-16).** Step 6's review found: a timed-out attempt's `invoice.sent` that reaches the failed order before the retry is noted as foreign and recorded as handled; when the retry takes that invoice over, the order never gets its `invoice_sent` status change. Fix as Step 8: on a successful takeover, `CheckoutHandler` applies the fulfilment status the `invoice.sent` webhook would have set (the checkout always sends the invoice; reuse the webhook's status logic, not a copy), and the takeover note says an earlier "not this order's invoice" note referred to this invoice.
+
+## Step 7 — started (2026-12-16)
+
+base_sha: e8e8f3996dedc285d74c4d71e81c8d0f66106d8c
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+
+## Step 7 — implemented (2026-12-16)
+
+base_sha: e8e8f39 (plugin repo; no plugin file changed) · vorgio-app base 9d03cd3 on branch issue/01a27ad0-d703-732c-b781-28952d6e0689 (uncommitted)
+
+### Changed
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/01-overview.md` — prerequisite names the preset "Shop checkout (one-shot)" / „Shop-Checkout (einmalig)" (the intro's "payment-provider integration" names the integration and stays)
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/02-getting-started.md` — preset button by its real label; `webhooks:manage` bullet says what the ability gates (the test event, `POST /v1/connection/test-webhook`), not "register your webhook endpoint", which happens on the Webhooks page (step 2) and needs no ability
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/08-error-reference.md` — `forbidden` advice names the real preset, "on the API tokens page", "the set a shop checkout needs"
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/10-woocommerce.md` — API-token settings row names the real preset
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/12-going-live.md` — checklist item names the real preset (the excerpt "payment-provider integration" names the integration and stays)
+- `../vorgio-app/README.md` — "Public REST API" table: every one of the 23 `api/v1` routes from `route:list`, ability read from each controller/FormRequest `tokenCan` (added `/checkouts`, `/checkout-intents`, `/checkout-intents/{id}/confirm` (no token, `client_secret`), `/connection` (any token), `/connection/test-webhook`, `/invoices/{id}/cancel` (`invoices:write` or `invoices:cancel`), `/accept`, `/stop-recurring`, `/change-cycle`)
+- `prezet/SUMMARY.md`, `SUMMARY.de.md` — unchanged: they hold only the section title "Zahlungsanbieter-Integration" / "Payment-Provider Integration", which names the integration, no preset reference
+- `lang/{de,en}.json` — unchanged: the labels "Shop checkout (one-shot)" / "Shop-Checkout (einmalig)" already exist (line 603), the docs now quote them
+
+### Fixed alongside
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/13-test-mode.md:52` — the "Recurring / SaaS billing" row omitted `checkouts:write`, which `ApiTokens::presets()['recurring-billing']` grants — +2/−2 lines — docs-only, no failing test possible; `DocsRenderTest.php` → passed
+- `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/15-verifying-your-connection.md:100` — called the preset by its key `recurring-billing` and told a one-shot shop to "drop the abilities it doesn't use" from the recurring set, which would leave out `invoices:mark-paid` and `invoices:cancel`; now names both presets by label and lists the shop-checkout abilities — +2/−2 — `DocsRenderTest.php` → passed
+- `../vorgio-app/README.md:144` — "All `POST`s require an `Idempotency-Key`" was false for `/checkout-intents/{id}/confirm` (no `Idempotency` middleware in `route:list`); exception named — +1/−1
+
+### Carry forward
+- none
+
+### Verification
+```
+cd ../vorgio-app && grep -rn "Payment-provider integration" prezet README.md → no output (exit 1)
+grep -rn 'Payment-Provider-Integration"' prezet → no output (remaining "Payment-Provider-Integration" hits name the integration: de 01-overview.md:12, 12-going-live.md:3)
+php artisan test tests/Feature/LocaleParityTest.php → {"tool":"pest","result":"passed","tests":2,"passed":2,"assertions":27}
+php artisan test tests/Feature/Prezet/DocsRenderTest.php → {"tool":"pest","result":"passed","tests":63,"passed":63,"assertions":876}   (added: renders the changed pages)
+php artisan test tests/Feature/Support/GermanFormalAddressTest.php → {"tool":"pest","result":"passed","tests":14,"passed":14,"assertions":14}   (added: formal "Sie" in the DE pages)
+composer stan (plugin, whole project) → [OK] No errors
+```
+No formatter run: Markdown only, no PHP changed in either repo.
+tree: d29e215a7d42bf574a0a0a1fc6bb572f660cf14f (plugin repo only — it does not cover vorgio-app; all app checks above ran on its final state)
+
+### Self-critique
+- Kept the existing quote style per file (DE „…" with ASCII close, EN "…") rather than normalising typography across pages.
+- README table: kept the grouped `GET` / `POST` rows of the original layout instead of one row per method; ordered checkouts first because the shop flow starts there.
+- `/connection` "none: any valid token" is taken from the `ConnectionController::show` docblock and the absence of a `tokenCan` there.
+- Least sure: whether rewording the `webhooks:manage` bullet goes beyond "names the preset and its real abilities" — it is the one bullet that claimed the ability does something it does not.
+- `php artisan prezet:index` not run: no frontmatter changed, only body text.
+
+### Pressure-test questions for the reviewer
+1. Does each README row match the `tokenCan` in its controller/FormRequest (`StoreCheckoutIntentRequest` extends `StoreCheckoutRequest`, so `checkouts:write`)?
+2. Does any doc sentence still list a preset ability set that differs from `ApiTokens::presets()` (grep `invoices:mark-paid\|checkouts:write` in `prezet/content`)?
+3. Is `/checkout-intents/{id}/confirm` really exempt from the Idempotency-Key requirement (route:list shows no `Idempotency` middleware)?
+
+## Step 7 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `../vorgio-app/README.md:113`, `:249` — the `VORGIO_TOKEN` env row and the production setup paragraph still named the recurring preset by its internal key `recurring-billing`; now by its token-page label **Recurring / SaaS billing** (same fix the step made in 15-verifying-your-connection) — +2/−2 — `php artisan test tests/Feature/LocaleParityTest.php tests/Feature/Prezet/DocsRenderTest.php tests/Feature/Support/GermanFormalAddressTest.php` → passed (79 tests, 917 assertions)
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: all preset references in prezet EN/DE (01, 02, 08, 10, 12, plus 13, 15 alongside) name "Shop checkout (one-shot)" / „Shop-Checkout (einmalig)" (labels in lang/{en,de}.json:603); integration titles/sections/SUMMARY untouched, correct · `grep -rn "Payment-provider integration" prezet README.md` → no hits; remaining "Payment-Provider-Integration" hits name the integration · README table checked row by row against `php artisan route:list --path=api/v1` (23 routes, all listed) and every `tokenCan` (controllers + FormRequests; StoreCheckoutIntentRequest extends StoreCheckoutRequest; ConfirmCheckoutIntentRequest has no token, no auth:sanctum in route:list; ConnectionController::show has no tokenCan) · preset ability lists in 02, 13, 15 match `ApiTokens::presets()` exactly · fixed-alongside entries (13-test-mode `checkouts:write`, 15-verifying preset wording, README Idempotency exception) verified correct and in budget · LocaleParity/DocsRender/GermanFormalAddress run myself → passed · static analysis: docs-only, no PHP changed, plugin `composer stan` taken from the log (tree MATCH) · conventions: Non-negotiables (default host, no placeholders), Tests & hygiene n/a for Markdown · German formal "Sie" throughout · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Yes. Every row matches: checkouts/checkout-intents → StoreCheckoutRequest `checkouts:write`; confirm → no sanctum middleware; clients index/show `clients:read`, store/update/destroy `clients:write`; connection show none, test-webhook `webhooks:manage` (ConnectionController:79); invoices index/show/pdf `invoices:read`, store/update/destroy/accept/stop-recurring/change-cycle `invoices:write`, send `invoices:send`, mark-paid `invoices:mark-paid`, cancel `invoices:write || invoices:cancel` (InvoiceController:622); recurring `recurring:read`.
+2. No. The only preset ability lists in prezet/content (02, 13, 15) match `presets()`; 03-checkouts-endpoint only states the single `checkouts:write` requirement. README:113 lists the recurring set exactly.
+3. Yes. route:list shows `checkout-intents/{id}/confirm` with only `api` + `ThrottleRequests:api`, no `Idempotency`; every other POST carries it.
+
+## Step 7 — approved (2026-12-16)
+
+- App commit: `5aeae39` (../vorgio-app, branch `issue/01a27ad0-d703-732c-b781-28952d6e0689`)
+
+## Step 7 — approved (2026-12-16)
+
+snagio: ticked
