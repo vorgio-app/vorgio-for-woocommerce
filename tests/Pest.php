@@ -24,7 +24,7 @@ uses()->beforeEach(function () {
     $GLOBALS['vorgio_wc_test_notices'] = [];
     $GLOBALS['vorgio_wc_test_logs'] = [];
     $GLOBALS['vorgio_wc_test_scheduled'] = [];
-    unset($GLOBALS['vorgio_wc_test_tax_enabled'], $GLOBALS['vorgio_wc_test_cart'], $GLOBALS['vorgio_wc_test_tax_rates'], $GLOBALS['vorgio_wc_test_pay_page']);
+    unset($GLOBALS['vorgio_wc_test_tax_enabled'], $GLOBALS['vorgio_wc_test_cart'], $GLOBALS['vorgio_wc_test_tax_rates'], $GLOBALS['vorgio_wc_test_pay_page'], $GLOBALS['vorgio_wc_test_currency']);
     WC_OrderStub::resetRegistry();
 })->in('Unit');
 

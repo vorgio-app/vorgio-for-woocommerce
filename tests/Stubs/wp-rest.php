@@ -207,6 +207,17 @@ if (! function_exists('WC')) {
     }
 }
 
+if (! function_exists('get_woocommerce_currency')) {
+    /**
+     * The currency active for the request; `EUR` unless a test sets
+     * `$GLOBALS['vorgio_wc_test_currency']`.
+     */
+    function get_woocommerce_currency(): string
+    {
+        return $GLOBALS['vorgio_wc_test_currency'] ?? 'EUR';
+    }
+}
+
 if (! function_exists('is_checkout_pay_page')) {
     /**
      * The pay-for-order page; on while `$GLOBALS['vorgio_wc_test_pay_page']`

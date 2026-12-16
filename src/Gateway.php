@@ -24,6 +24,9 @@ class Gateway extends WC_Payment_Gateway
     public const TRIGGER_INVOICE_SENT = 'invoice.sent';
     public const TRIGGER_INVOICE_PAID = 'invoice.paid';
 
+    /** The one currency Vorgio issues invoices in. */
+    public const CURRENCY = 'EUR';
+
     public function __construct()
     {
         $this->id = self::ID;
@@ -199,9 +202,10 @@ class Gateway extends WC_Payment_Gateway
 
     /**
      * Offered only when enabled, configured and the current cart can be
-     * invoiced at one tax rate. A cart that mixes rates (7 % and 19 %, or
-     * taxed goods with untaxed shipping) is not offered the gateway, since
-     * {@see CheckoutHandler} would refuse its order anyway.
+     * invoiced: in EUR and at one tax rate. A cart in another currency, or
+     * one that mixes rates (7 % and 19 %, or taxed goods with untaxed
+     * shipping), is not offered the gateway, since {@see CheckoutHandler}
+     * would refuse its order anyway.
      */
     public function is_available()
     {
@@ -213,26 +217,44 @@ class Gateway extends WC_Payment_Gateway
             return false;
         }
 
-        return parent::is_available() && $this->cartHasOneTaxRate();
+        if (! parent::is_available()) {
+            return false;
+        }
+
+        $cart = $this->checkoutCart();
+
+        // get_woocommerce_currency() is the currency active for this request,
+        // the one a currency switcher picked, i.e. the one the order will carry.
+        return $cart === null
+            || (self::isSupportedCurrency((string) get_woocommerce_currency())
+                && OrderTaxRate::forCart($cart, $this->settings) !== null);
     }
 
     /**
-     * Whether the cart being checked out carries one tax rate. True where no
-     * checkout cart is in play — no cart (admin, REST, cron) or the
-     * pay-for-order page, whose order is not the session cart — and
-     * {@see CheckoutHandler} remains the defence there.
+     * Whether Vorgio can invoice in `$currency` (an ISO 4217 code, compared
+     * case-insensitively).
      */
-    private function cartHasOneTaxRate(): bool
+    public static function isSupportedCurrency(string $currency): bool
+    {
+        return strtoupper(trim($currency)) === self::CURRENCY;
+    }
+
+    /**
+     * The cart being checked out, or null where no checkout cart is in play:
+     * no cart (admin, REST, cron) or the pay-for-order page, whose order is
+     * not the session cart. {@see CheckoutHandler} remains the defence there.
+     */
+    private function checkoutCart(): ?WC_Cart
     {
         $cart = function_exists('WC') ? WC()->cart : null;
         if (! $cart instanceof WC_Cart) {
-            return true;
+            return null;
         }
 
         if (function_exists('is_checkout_pay_page') && is_checkout_pay_page()) {
-            return true;
+            return null;
         }
 
-        return OrderTaxRate::forCart($cart, $this->settings) !== null;
+        return $cart;
     }
 }

@@ -1000,3 +1000,62 @@ it('logs nothing about the total when it matches the order total', function () {
 
     expect(implode("\n", array_column($GLOBALS['vorgio_wc_test_logs'], 'message')))->not->toContain('differs from the order total');
 });
+
+/** A one-line, untaxed order (total 10.00) in `$currency`. */
+function vorgio_test_order_in(int $id, string $currency): WC_OrderStub
+{
+    return new WC_OrderStub(
+        id: $id,
+        paymentMethod: Gateway::ID,
+        email: 'buyer@example.test',
+        firstName: 'Jane',
+        lastName: 'Doe',
+        address1: 'Main 1',
+        postcode: '10115',
+        city: 'Berlin',
+        currency: $currency,
+        lineItems: [new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0, id: 21)],
+        total: 10.0,
+    );
+}
+
+it('refuses a non-EUR order before minting an operation id and calls Vorgio for none', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_order_in(590, 'USD');
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    expect($issued)->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and(vorgio_test_note_texts($order))->toBe([
+            'Vorgio checkout failed: The order is in USD, but Vorgio issues invoices in EUR only. No invoice was issued.',
+        ])
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe('')
+        ->and(vorgio_test_last_saved_meta($order))->not->toHaveKeys([
+            CheckoutHandler::META_OPERATION_ID,
+            CheckoutHandler::META_CHECKOUT_PAYLOAD,
+            CheckoutHandler::META_CHECKOUT_STARTED_AT,
+        ])
+        ->and($history)->toHaveCount(0)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toBe([]);
+});
+
+it('judges the order by its own currency, not the shop\'s current one', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    // A currency switcher has moved the session to USD since the EUR order was placed.
+    $GLOBALS['vorgio_wc_test_currency'] = 'USD';
+    $order = vorgio_test_order_in(591, 'EUR');
+
+    expect((new CheckoutHandler())->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($history)->toHaveCount(1);
+});
+
+it('accepts the EUR code in any letter case', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_order_in(592, 'eur');
+
+    expect((new CheckoutHandler())->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($history)->toHaveCount(1);
+});

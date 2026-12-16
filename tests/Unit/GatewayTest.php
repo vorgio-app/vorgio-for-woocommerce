@@ -118,7 +118,7 @@ it('renames the tax rate field to a fallback and keeps its settings key', functi
         ->and($field['default'])->toBe('19');
 });
 
-describe('availability by the cart\'s tax rates', function () {
+describe('availability by the cart\'s currency and tax rates', function () {
     beforeEach(function () {
         update_option('woocommerce_vorgio_settings', ['enabled' => 'yes', 'api_token' => 'act_test']);
         $GLOBALS['vorgio_wc_test_tax_rates'] = [1 => 19.0, 2 => 7.0];
@@ -172,6 +172,34 @@ describe('availability by the cart\'s tax rates', function () {
             'a' => vorgio_test_cart_item(10.0, [1 => 1.9]),
             'b' => vorgio_test_cart_item(20.0, [2 => 1.4]),
         ]);
+
+        expect((new Gateway())->is_available())->toBeTrue();
+    });
+
+    it('is unavailable for a USD cart', function () {
+        $GLOBALS['vorgio_wc_test_currency'] = 'USD';
+        $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: ['a' => vorgio_test_cart_item(10.0, [1 => 1.9])]);
+
+        expect((new Gateway())->is_available())->toBeFalse();
+    });
+
+    it('is available for a EUR cart, in any letter case', function (string $currency) {
+        $GLOBALS['vorgio_wc_test_currency'] = $currency;
+        $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: ['a' => vorgio_test_cart_item(10.0, [1 => 1.9])]);
+
+        expect((new Gateway())->is_available())->toBeTrue();
+    })->with(['EUR', 'eur']);
+
+    it('is available without a cart while the shop currency is USD', function () {
+        $GLOBALS['vorgio_wc_test_currency'] = 'USD';
+
+        expect((new Gateway())->is_available())->toBeTrue();
+    });
+
+    it('ignores the shop currency on the pay-for-order page', function () {
+        $GLOBALS['vorgio_wc_test_pay_page'] = true;
+        $GLOBALS['vorgio_wc_test_currency'] = 'USD';
+        $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: ['a' => vorgio_test_cart_item(10.0, [1 => 1.9])]);
 
         expect((new Gateway())->is_available())->toBeTrue();
     });

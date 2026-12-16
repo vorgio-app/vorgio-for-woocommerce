@@ -21,9 +21,9 @@ use WC_Order;
  * classic and the block checkout pass through. Stashes the resulting Vorgio
  * invoice ID + number on order meta and moves the order to `on-hold`; a
  * failure moves it to `failed` with a note. An order one Vorgio invoice
- * cannot represent (items on different tax rates, or an invoice total that
- * would differ from the order total) is refused the same way, before
- * anything is stored or sent.
+ * cannot represent (a currency other than EUR, items on different tax rates,
+ * or an invoice total that would differ from the order total) is refused the
+ * same way, before anything is stored or sent.
  *
  * It must not run earlier (e.g. on `woocommerce_checkout_order_processed`):
  * an order that is no longer `pending` when WooCommerce asks
@@ -89,9 +89,21 @@ final class CheckoutHandler
             return false;
         }
 
-        $settings = SdkFactory::settings();
         // Refused before an operation id is minted or a payload stored, so a
         // retry with a fixed cart starts like a first attempt.
+        $currency = (string) $order->get_currency();
+        if (! Gateway::isSupportedCurrency($currency)) {
+            $this->markFailed($order, sprintf(
+                /* translators: 1: the order's currency code, 2: the one currency Vorgio invoices in (EUR) */
+                __('The order is in %1$s, but Vorgio issues invoices in %2$s only. No invoice was issued.', 'vorgio-for-woocommerce'),
+                $currency,
+                Gateway::CURRENCY,
+            ));
+
+            return false;
+        }
+
+        $settings = SdkFactory::settings();
         if (OrderTaxRate::forOrder($order, $settings) === null) {
             $this->markFailed($order, __('The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued.', 'vorgio-for-woocommerce'));
 

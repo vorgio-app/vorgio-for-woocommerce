@@ -385,3 +385,121 @@ Divergence: predicted the block checkout would show "Pay by invoice (Vorgio)" fo
 ## Step 4 — approved (2026-12-16)
 
 snagio: ticked
+commit: 51ca446
+
+## Browser test (2026-12-16)
+
+- **Result:** BLOCKED — TC-1 to TC-5 pass; TC-6 (invoice total = order total) could not run because the local Vorgio app was not available
+- **Guide:** plans/issues/browser-tests/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+- **Base URL / roles:** http://localhost:8080 · guest, admin
+- **AC source:** plan + snapshot 2026-12-16 (the criteria name tests and docs; the cases test their browser-visible outcomes)
+- **Tested by:** Claude (Playwright MCP)
+
+Test data was set up through the admin UI of the throwaway wp-env shop: taxes on, DE 19 % standard and 7 % reduced rates, product "Vorgio reduced product" (#41, reduced rate). The boot recipe turns taxes off again on the next `up`. Orders #42 (mixed, refused) and #43 (19 %, failed at the unreachable app) are left in the shop.
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | docs name the one-rate limit (setting reworded) | PASS | label "Fallback tax rate (%)", help text says it applies only with taxes off and that otherwise the rate comes from the order |
+| TC-2 | prices including tax (taxes off → fallback) | PASS | taxes off, cart €19,99: "Pay by invoice" offered |
+| TC-3 | 19 % / 7 % orders accepted | PASS | DE billing: 19 % cart (€23,79) and 7 % cart (€10,69) both offer "Pay by invoice" |
+| TC-4 | mixed order refused: gateway hidden | PASS | 19 % + 7 % cart (€34,48): no payment method offered |
+| TC-5 | mixed order refused on pay-for-order page | PASS | order #42 → Failed, note "The order has items on different tax rates…No invoice was issued."; no API call; customer sees the generic notice (unchanged by design) |
+| TC-6 | invoice total = order total | BLOCKED | app at :8000 was not running (and the step-4 review reported it answers 402 quota exceeded); order #43 (€23,79) passed the total check and failed only at the connection |
+
+### Carry forward
+- none
+
+## Triage (2026-12-16)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | design · `src/Checkout/CheckoutHandler.php`, `src/Gateway.php` — refuse non-EUR orders (failed + note, no API call) and hide the gateway for non-EUR carts | Plan cut scope | fix | the app issues EUR only (`Invoice::recomputeTotals()`), so a USD order gets a EUR invoice with the same digits — a wrong invoice; same two files and the same refusal path as steps 3–4; default: compare `get_currency()` / `get_woocommerce_currency()` with `EUR` · S |
+
+Already done / elsewhere: 2 owned by open issues — block-checkout payment method (Step 4 review) by 01a2644f-69f8-72ed-87f8-d5aea884f97f, per-position VAT by 01a26452-d71f-734d-9bbd-d8f274619a26. Browser test TC-6 BLOCKED: local app not running / quota — environment, not code.
+Planning signal: none
+
+## Step 5 — started (2026-12-16)
+
+base_sha: 51ca44628c06222881c842e41e9aee08e3d8f51b
+mode: fresh
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.log.md
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+dirty: plans/issues/browser-tests/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+
+## Step 5 — implemented (2026-12-16)
+
+base_sha: 51ca44628c06222881c842e41e9aee08e3d8f51b
+
+### Changed
+- `src/Gateway.php` — new `CURRENCY = 'EUR'` and `isSupportedCurrency()` (trim + strtoupper, so case-safe); `is_available()` now returns false when a checkout cart exists and `get_woocommerce_currency()` (the currency active for the request, i.e. a switcher's choice) is not EUR. `cartHasOneTaxRate()` became `checkoutCart(): ?WC_Cart` so the no-cart / pay-for-order exemptions apply to both checks.
+- `src/Checkout/CheckoutHandler.php` — `handle()` refuses an order whose own `get_currency()` is not EUR with the note "The order is in %1$s, but Vorgio issues invoices in %2$s only. No invoice was issued.", right after the token check and before the mixed-rate check, `operationIdFor()` and every stored state. Class docblock lists the currency refusal.
+- `tests/Stubs/wp-rest.php` — `get_woocommerce_currency()` stub, `EUR` unless `$GLOBALS['vorgio_wc_test_currency']` is set; `tests/Pest.php` resets it.
+- `tests/Unit/CheckoutHandlerTest.php` — USD order refused (note, no operation id, no payload/started-at saved, 0 requests, nothing scheduled); EUR order accepted while the shop's current currency is USD (reads the order's own currency); `eur` lower-case accepted.
+- `tests/Unit/GatewayTest.php` — USD cart unavailable; EUR / `eur` cart available; no cart with shop currency USD available; pay-for-order page ignores the shop currency.
+- `README.md`, `readme.txt` (FAQ + Unreleased changelog) — "Only EUR orders are covered so far" replaced by the EUR-only limit and what happens to non-EUR carts and orders.
+- No `.pot` / `de_DE` update: `languages/` holds no translation files in this repo (empty directory), same as the earlier steps' new strings.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/GatewayTest.php → Tests:    86 passed (378 assertions)
+composer lint → {"files":[]} (clean)
+composer format → no files changed
+composer stan → [OK] No errors
+```
+tree: 1bc81b9b52a197180cb2d66a270be3131d604341
+
+### Self-critique
+- Put the currency refusal after the "token not configured" check, not before it: a shop without a token fails every order anyway, and the token message is the more actionable one there. Before the tax check, since a non-EUR order's tax rate question is moot.
+- The pay-for-order page keeps the gateway visible for any shop currency (consistent with the tax-rate check); a non-EUR order paid there relies on the `CheckoutHandler` refusal, as the plan's Risks state.
+- Least sure: whether every currency switcher filters `woocommerce_currency` (what `get_woocommerce_currency()` reads) at the time `is_available()` runs; the common ones (WPML/WCML, Aelia, CURCY) do. A switcher that does not would still be caught by the order-side refusal.
+- The block checkout's payment method registration was not touched; it asks `is_available()` through WooCommerce's own gateway list, as for the mixed-rate check in Step 4.
+
+### Pressure-test questions for the reviewer
+1. Is the currency refusal really before `operationIdFor()` and every `update_meta_data` (test asserts no operation id and no payload/started-at in the last save)?
+2. Does `isSupportedCurrency()` read only the order's currency in `CheckoutHandler` (test: EUR order accepted while shop currency is USD)?
+3. Is skipping the currency check on the pay-for-order page acceptable, given the order-side refusal?
+
+#### UI walkthrough — classic checkout (short pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Pay by invoice" radio, shop currency EUR | offered for a EUR cart | — | `payment_method` inputs: `["vorgio"]`, Total €19,99 | /classic-checkout/ | ✓ |
+| same, after `wp option update woocommerce_currency USD`, reload | not offered for a non-EUR cart | — | `payment_method` inputs: `[]`, Total $19,99 | /classic-checkout/ | ✓ |
+| same, currency back to EUR, reload | offered again | — | `payment_method` inputs: `["vorgio"]`, Total €19,99 | /classic-checkout/ | ✓ |
+
+Nonce: not applicable — availability is computed, the surface holds no free-text state this step adds.
+Console: `[LOG] JQMIGRATE: Migrate is installed, version 3.6.0 @ http://localhost:8080/wp-includes/js/jquery/jquery-migrate.min.js?ver=3.6.0:2` (×4), no errors, no warnings.
+Divergence: predicted WooCommerce's "no available payment methods" text in the USD case; the check read only the radio list (empty), not that notice. The local shop was booted for this pass (`bin/wp-env.sh up`) and stopped again (`down`); the currency option is back on EUR.
+
+## Step 5 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `handle()` refuses non-EUR orders before `operationIdFor()` and every stored state; `is_available()` false for a non-EUR checkout cart, true without a cart / on pay-for-order; README.md + readme.txt FAQ and changelog name the EUR-only limit — all three bullets met · Verify (tree MATCH, re-run): `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/GatewayTest.php` → 86 passed (378 assertions); `composer lint` → `"files":[]` · `composer stan` → [OK] No errors, no baseline/ignore added · conventions: Non-negotiables (refusal with clear order note, no API call, string via `__()` with text domain and translators comment), Framework correctness (strict_types kept, WC APIs `get_currency()` / `get_woocommerce_currency()`), Tests & hygiene (stub extended in `tests/Stubs/wp-rest.php`, reset in `tests/Pest.php`, responses via existing mocked SDK helpers), Static analysis · self-critique claims verified (refusal after token check, before tax check; pay-for-order exemption shared through `checkoutCart()`; block checkout reads `is_available()`) · short walkthrough in log reads as evidence (radio list `["vorgio"]` → `[]` → `["vorgio"]`, console clean).
+
+### Answers to the pressure-test questions
+1. Yes. `src/Checkout/CheckoutHandler.php` handle(): the currency check returns right after the token check and before `SdkFactory::settings()`, the tax check, `operationIdFor()`, `storeFirstPayload()` and `META_CHECKOUT_STARTED_AT`. The USD test asserts empty operation id meta, none of the three keys in the last save, 0 SDK requests and nothing scheduled — green.
+2. Yes. `CheckoutHandler` passes only `$order->get_currency()` to `Gateway::isSupportedCurrency()`; `get_woocommerce_currency()` appears only in `Gateway::is_available()`. Test "judges the order by its own currency" (shop USD, order EUR → on-hold, 1 request) is green; case-safety via `strtoupper(trim())`, covered by the `eur` tests on both sides.
+3. Acceptable. It matches the Step 4 mixed-rate exemption (the pay-for-order order is not the session cart, so `get_woocommerce_currency()` would be the wrong source), the plan's Risks name this, and the order-side refusal leaves the order `failed` with a note, no invoice issued.
+
+## Step 5 — approved (2026-12-16)
+
+snagio: ticked

@@ -98,3 +98,19 @@
 | "Place order" | order placed, invoice issued, redirect to thank-you | untouched — to verify |
 | error notice on refused order | "We could not issue your invoice…" | untouched — to verify |
 - **Also:** design · S · `src/Gateway.php:134` — the reworded "Fallback tax rate (%)" description should also say that an empty or out-of-range value means 19 % (`OrderTaxRate::fallback()`, Step 2); before Step 2 an empty field cast to 0 %
+
+### Step 5 — Refuse non-EUR orders and hide the gateway for non-EUR carts — ✅ done
+
+- **Goal:** The Vorgio app issues EUR only (`Invoice::recomputeTotals()` uses `Money::ofMinor(…, 'EUR')`), so:
+  - `CheckoutHandler::handle()` fails an order whose `get_currency()` is not `EUR`, with a clear note, before the operation id is minted. No API call is made and no payload is stored. (Triage #1)
+  - `Gateway::is_available()` returns false when a cart exists and `get_woocommerce_currency()` is not `EUR`.
+  - The README.md section on tax rates and the readme.txt FAQ name the EUR-only limit in place of "non-EUR orders are not covered yet".
+- **Files:** `src/Checkout/CheckoutHandler.php`, `src/Gateway.php`, `tests/Stubs/wp-rest.php` or `tests/Stubs/wp-functions.php` (a switchable `get_woocommerce_currency()`), `tests/Unit/CheckoutHandlerTest.php`, `tests/Unit/GatewayTest.php`, `README.md` + `readme.txt`
+- **Verify:** `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/GatewayTest.php`.
+  - A USD order is refused with its note, with no request in the SDK history and no orphan check scheduled.
+  - A EUR order goes through as before.
+  - A USD cart is unavailable; a EUR cart and no cart are available.
+  - `composer lint` is clean.
+- **Review hardest:** that the currency refusal sits before `operationIdFor()` and every stored state, like the mixed-rate refusal. Also that the comparison is case-safe and reads the order's own currency, not the shop's current one.
+- **Risks:** A shop that runs a currency switcher can offer EUR and other currencies side by side, so the cart check must read the currency active at checkout. The pay-for-order page (no cart) relies on the `CheckoutHandler` refusal.
+- **Walkthrough:** short (classic checkout)
