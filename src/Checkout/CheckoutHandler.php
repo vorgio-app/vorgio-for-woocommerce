@@ -118,12 +118,17 @@ final class CheckoutHandler
             }
 
             $this->failOnApiError($order, $e);
+            if ($replayed || $this->leavesOutcomeUnknown($e)) {
+                OrphanReconciler::schedule($order);
+            }
 
             return false;
         } catch (VorgioException $e) {
             // No HTTP answer (e.g. a timeout): the server may have stored the
-            // attempt, so its payload stays for a replay.
+            // attempt, so its payload stays for a replay, and an invoice it
+            // created is cancelled if the order stays failed.
             $this->markFailed($order, $e->getMessage(), $e);
+            OrphanReconciler::schedule($order);
 
             return false;
         }
@@ -190,7 +195,7 @@ final class CheckoutHandler
     private function operationIdFor(WC_Order $order): string
     {
         $stored = (string) $order->get_meta(self::META_OPERATION_ID);
-        if (preg_match(self::UUID_V7_PATTERN, $stored) === 1) {
+        if (self::isOperationId($stored)) {
             return $stored;
         }
 
@@ -199,6 +204,15 @@ final class CheckoutHandler
         $order->delete_meta_data(self::META_CHECKOUT_PAYLOAD);
 
         return $operationId;
+    }
+
+    /**
+     * Whether `$value` can be an operation id that reached the API: the SDK
+     * refuses anything but a canonical UUIDv7 before sending.
+     */
+    public static function isOperationId(string $value): bool
+    {
+        return preg_match(self::UUID_V7_PATTERN, $value) === 1;
     }
 
     /**
@@ -276,6 +290,16 @@ final class CheckoutHandler
         return $e->statusCode >= 400 && $e->statusCode < 500
             && ! in_array($e->statusCode, self::STATUSES_BEFORE_LOOKUP, true)
             && ! $this->isIdempotencyConflict($e);
+    }
+
+    /**
+     * Whether `$e` leaves open that an attempt under the key created an
+     * invoice: a 5xx (a proxy timeout or a crash after the commit answers
+     * one) or an idempotency conflict, which proves an earlier attempt did.
+     */
+    private function leavesOutcomeUnknown(VorgioApiException $e): bool
+    {
+        return $e->statusCode >= 500 || $this->isIdempotencyConflict($e);
     }
 
     private function failOnApiError(WC_Order $order, VorgioApiException $e): void

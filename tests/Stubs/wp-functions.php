@@ -202,3 +202,45 @@ if (! function_exists('plugin_dir_url')) {
         return 'https://example.test/';
     }
 }
+
+if (! function_exists('as_schedule_single_action')) {
+    /**
+     * Records the action in `$GLOBALS['vorgio_wc_test_scheduled']` as
+     * `{timestamp, hook, args, group}`. With `$unique` it behaves like
+     * Action Scheduler before 4.0, which older WooCommerce bundles: it skips an
+     * action whose hook and group match one already recorded, whatever the
+     * args (the stub never runs them, so all stay pending).
+     */
+    function as_schedule_single_action($timestamp, $hook, $args = [], $group = '', $unique = false, $priority = 10): int
+    {
+        $scheduled = $GLOBALS['vorgio_wc_test_scheduled'] ?? [];
+        if ($unique) {
+            foreach ($scheduled as $action) {
+                if ($action['hook'] === $hook && $action['group'] === $group) {
+                    return 0;
+                }
+            }
+        }
+
+        $GLOBALS['vorgio_wc_test_scheduled'][] = ['timestamp' => $timestamp, 'hook' => $hook, 'args' => $args, 'group' => $group];
+
+        return count($GLOBALS['vorgio_wc_test_scheduled']);
+    }
+}
+
+if (! function_exists('as_has_scheduled_action')) {
+    /**
+     * Whether an action recorded by the `as_schedule_single_action` stub
+     * matches hook, group and, unless `$args` is null, args.
+     */
+    function as_has_scheduled_action($hook, $args = null, $group = ''): bool
+    {
+        foreach ($GLOBALS['vorgio_wc_test_scheduled'] ?? [] as $action) {
+            if ($action['hook'] === $hook && $action['group'] === $group && ($args === null || $action['args'] === $args)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

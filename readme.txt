@@ -43,12 +43,13 @@ Customer name, address, and email are forwarded to Vorgio so the invoice can be 
 
 = What happens if Vorgio is unreachable at checkout? =
 
-The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. No invoice number is consumed.
+The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. If the request may have reached Vorgio before the connection broke, the plugin checks 15 minutes later whether Vorgio created an invoice for the order; if the order is still failed by then, it cancels that invoice (Vorgio issues a Stornorechnung) and notes it on the order. The API token needs the `invoices:read` and `invoices:cancel` abilities for this, which the **Shop checkout (one-shot)** preset grants; without it, an order note asks you to cancel the invoice in Vorgio by hand.
 
 == Changelog ==
 
 = Unreleased =
 
+* Fix: an order that stays failed after a checkout attempt whose answer was lost no longer leaves an open invoice in Vorgio. 15 minutes later the plugin looks the invoice up and cancels it, with an order note; a later retry of the order then issues a fresh invoice. Tokens without the `invoices:cancel` ability get an order note asking to cancel by hand instead.
 * Fix: a checkout retried after the first attempt timed out no longer fails when the customer changed the billing address or shipping method in between. The order takes over the invoice Vorgio already created for the first attempt, and an order note says that this invoice carries the details of that attempt.
 * Fix: the Vorgio base URL now defaults to `https://vorgio.app`; an empty setting falls back to it as well. Earlier versions defaulted to a placeholder host that does not exist.
 * Fix: the "View in Vorgio" link on the order screen now opens the invoice in Vorgio. It uses the invoice link Vorgio sends at checkout and with the `invoice.sent` / `invoice.paid` webhooks, so existing orders get it with their next webhook. Orders without such a link show the invoice number and no link.

@@ -404,3 +404,95 @@ Goal: `cancel()` accepts `invoices:write` || `invoices:cancel` (`InvoiceControll
 ## Step 4 — approved (2026-12-16)
 
 snagio: ticked
+commit: ed04036
+
+## Step 5 — started (2026-12-16)
+
+base_sha: ed0403642585ac1441af8679f2a1752e27670104
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+
+## Step 5 — implemented (2026-12-16)
+
+base_sha: ed0403642585ac1441af8679f2a1752e27670104
+
+### Changed
+- `src/Checkout/OrphanReconciler.php` (new) — action `vorgio_wc_reconcile_order` (group `vorgio-for-woocommerce`): no-op unless the order is a Vorgio order, `failed`, without `_vorgio_invoice_id`, with `_vorgio_checkout_payload` and a UUIDv7 operation id (so a second run does nothing). Lists `GET /v1/invoices?metadata[wc_order_id]=<id>&include=drafts&limit=100`, keeps only `metadata.source = vorgio-for-woocommerce` + matching `wc_order_id`, not draft, not a Stornorechnung, not already cancelled by it. None → deletes the payload (keeps the op id). Found → re-loads the order and re-checks right before cancelling, cancels each with the plan's reason under `Idempotency-Key = OperationDerivation(opId)->idempotencyKey('invoice.cancel:<invoice id>')` (a retried run replays instead of hitting 422; two invoices never share a key), notes the number, records the id in `_vorgio_cancelled_invoice_ids`, and only after every cancel succeeded deletes payload + operation id. 403 → note asking to cancel by hand. Other error → reschedules once (args `[id, 2]`, +1 h); the retry's failure adds a note asking to check/cancel by hand.
+- `src/Checkout/CheckoutHandler.php` — schedules the action (+15 min, args `[order id]`, unique) after a transport error, and after an API error that is a 5xx, an idempotency conflict, or a failed replay (outcome unknown or an invoice proven); `isOperationId()` extracted public for the reconciler.
+- `src/Plugin.php` — registers the reconciler hook in `boot()`.
+- `scoper.inc.php` — `as_` functions excluded from scoping: without it the release build rewrites `function_exists('as_schedule_single_action')` to the prefixed name and never schedules (verified in `build/output` via `composer scope`).
+- `tests/Unit/OrphanReconcilerTest.php` (new), `tests/Unit/CheckoutHandlerTest.php` (scheduling: transport, 503, not 422/403, once per order, amounts-changed conflict, refused replay), `tests/Unit/ScoperConfigTest.php` (new: every non-internal global function `src` calls or `function_exists()`-checks must match `exclude-functions`), `tests/Stubs/wp-functions.php` (`as_schedule_single_action` stub honouring `unique`), `tests/Pest.php` (reset of the stub's record).
+- `readme.txt` — Unreleased line; FAQ "unreachable at checkout" sentence (15-minute check, cancel, abilities `invoices:read` + `invoices:cancel` from the "Shop checkout (one-shot)" preset, note otherwise).
+
+### Fixed alongside
+- `scoper.inc.php:80` — `get_bloginfo` was not excluded, so the release build checked `function_exists('Vorgio\WooCommerce\Vendor\get_bloginfo')` and `{site_name}` in the email templates was always empty — +1/−0 lines (same regex) — `tests/Unit/ScoperConfigTest.php` → fails without (lists `as_schedule_single_action`, `get_bloginfo`), passes with
+
+### Carry forward
+- debt · S · `readme.txt:38` — FAQ "Where do I get an API token?" names a "Payment-provider integration" preset granting only `checkouts:write`; the app's preset is "Shop checkout (one-shot)" with `checkouts:write, invoices:read, invoices:mark-paid, invoices:cancel, webhooks:manage` — unrelated doc text, not this step's goal
+
+### Verification
+```
+vendor/bin/pest tests/Unit/OrphanReconcilerTest.php → Tests:    19 passed (101 assertions)
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php → Tests:    41 passed (204 assertions)
+vendor/bin/pest tests/Unit/ScoperConfigTest.php → Tests:    1 passed (1 assertions)
+composer stan → [OK] No errors
+composer lint → "files":[]
+```
+Failing first: the 4 new scheduling tests failed with the handler change stashed (`Tests: 4 failed, 36 passed`); the refused-replay test failed with `$replayed ||` disabled; ScoperConfigTest failed with `scoper.inc.php` stashed.
+composer scope → `==> Done. Scoped tree at …/build/output`; `build/output/src/Checkout/OrphanReconciler.php:54: if (!function_exists('as_schedule_single_action'))`, `PayloadBuilder.php:87: function_exists('get_bloginfo')` (unprefixed)
+Walkthrough (shop + app on the Step 3–4 branch, new test token with the Shop-Checkout preset, plan raised to studio and restored to free): order 28 lost answer → failed, action pending args `[28]`, app TEST-19 open; second item added → new order 29 on-hold TEST-20; `wp action-scheduler action run 13` → `Success: Executed 1 action.` (the documented `run --hooks=… --force` executes only due actions: `0 batches executed`, the action is 15 min out). App: TEST-19 cancelled by TEST-21, reason "WooCommerce order 28 failed; invoice created by a checkout attempt whose answer was lost"; TEST-20 open. Order 28: op id + payload empty, `_vorgio_cancelled_invoice_ids` = TEST-19's id. Two further `do_action('vorgio_wc_reconcile_order', 28)` → note count 4 both times, one Storno only. · tree d89ca0df9b97885fc3e76c6ea964068e74915e0d (unaffected: only tests/Unit/CheckoutHandlerTest.php changed after it)
+tree: d89ca0df9b97885fc3e76c6ea964068e74915e0d
+
+### Self-critique
+- Scheduling is broader than "transport error": also 5xx, an idempotency conflict that ends in failure (e.g. amounts changed) and a refused replay. All three keep the payload and leave an invoice possible or proven; 401/403/429 do not schedule (a misconfigured token would otherwise add a GET + note per failed order).
+- `_vorgio_cancelled_invoice_ids` is new order meta, not in the plan: the invoice resource does not say whether it is cancelled, and the metadata filter still lists a cancelled original, so without it a later lost-answer under a fresh op id would retry the old one, get 422 and end in a misleading "cancel by hand" note.
+- The cancel goes through `$client->request()` instead of `invoices()->cancel()`: the SDK's fixed purpose `invoice.cancel` would give two invoices of one order the same key (409, since the hash covers the path).
+- Drafts are listed (`include=drafts`, per plan) but never cancelled: checkouts never create drafts and the API refuses to cancel one.
+- Least sure: the race the plan names. The re-check right before the cancel narrows it to the cancel's round trip; a checkout retry replaying the same invoice inside that window would still take over an invoice being cancelled. No cross-request lock exists to close it fully.
+- `scoper.inc.php` and `tests/Pest.php` are outside the step's **Files**; the first is required for the feature to work in the release build at all.
+
+### Pressure-test questions for the reviewer
+1. Can the action ever cancel an invoice of an order that recovered? (`isOrphanCandidate` on load and again after the list; test "does not cancel when the order recovers while the invoices are looked up".)
+2. Is op id + payload cleared only after every cancel succeeded (403 / 422 / timeout keep both; tests "asks the merchant…", "retries once…")?
+3. Does a run retried after a lost cancel answer send the byte-identical body under the same key (test "replays the cancel under the same key")?
+4. Is the broadened scheduling (5xx, conflict, refused replay) acceptable, or should it be transport-only as the plan wording says?
+
+#### UI walkthrough — classic checkout (short pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| Place order (lost answer armed) | place the order | WooCommerce checkout nonce (form) | notice "We could not issue your invoice…"; order 28 failed; action `vorgio_wc_reconcile_order` pending `[28]` | /classic-checkout/ | ✅ |
+| Place order (cart changed to 2 items) | place the order | WooCommerce checkout nonce (form) | new order 29 on-hold, TEST-20 | /checkout/order-received/29/?key=… | ✅ |
+| (action run by hand) → order #28 edit screen, notes | — | — | note "Vorgio invoice TEST-19 was cancelled: …"; status Failed; app TEST-19 cancelled by TEST-21 | /wp-admin/admin.php?page=wc-orders&action=edit&id=28 | ✅ |
+
+Console: checkout and order screen: only `JQMIGRATE: Migrate is installed` logs and WooCommerce's "Dependency detection enabled" info; 0 errors.
+
+## Step 5 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `src/Checkout/OrphanReconciler.php:140,151,172,285` — `/* translators: %s: … */` comments on the four `sprintf(__())` strings, as `LineItemMapper` does — `vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/ScoperConfigTest.php` → 62 passed; `composer lint` → `"files":[]`
+
+### Fixed alongside
+- `src/Checkout/OrphanReconciler.php:60-77` — `schedule()` relied on `as_schedule_single_action(…, unique: true)`. Action Scheduler before 4.0.0 (changelog 4.0.0, June 2026: "Breaking change: action args are taken into account when scheduling unique actions") matches `unique` on hook and group alone, which is every WooCommerce the plugin declares (`WC requires at least: 8.0`, tested up to 9.5). There, one order's pending check blocked every other order's for 15 minutes, and the 1-hour retry that `run()` schedules while its own action is `running` was always refused, so neither the retry nor the "cancel by hand" note ever happened. The shop has AS 4.1.0, so the walkthrough could not show it, and the test stub modelled the 4.0 behaviour. Now: `as_has_scheduled_action(HOOK, $args, GROUP)` (since AS 3.3, matches args) guards a plain, non-unique schedule. Stub `as_schedule_single_action` now models the pre-4.0 `unique`; new `as_has_scheduled_action` stub — +10/−3 production lines (+22/−3 stub) — new test `tests/Unit/CheckoutHandlerTest.php:713` "schedules the orphan check of a second order while the first one is pending" → fails with the old `unique` call (`Failed asserting that two arrays are identical`), passes with the fix; step files → 62 passed (307 assertions); `composer stan` → `[OK] No errors`. Shop smoke test (AS 4.1.0, `wp eval-file`): `schedule()` twice for order 28 plus once for 29 → `pending [28]: 1`, `pending [29]: 1`; the test actions were unscheduled again (`after cleanup: 0`).
+
+### Carry forward
+- bug · M · `src/Webhook/WebhookController.php:265` — `resolveOrder()` takes `metadata.wc_order_id` even when the order holds no invoice id or a different one, so an `invoice.sent` / `invoice.paid` for the orphaned invoice of a lost attempt moves a `failed` order to processing. The reconciler then leaves it alone, and the order may not match that invoice's amounts. Not checked in the shop (no webhook delivery there). Why not now: a decision (ignore such events, or adopt the invoice) in a file outside this step's diff
+- design · S · `src/Checkout/OrphanReconciler.php:160` — a checkout retry that replays the stored payload inside the cancel's round trip takes over an invoice that is being cancelled. The order goes on-hold with a cancelled invoice. There is no double invoice; the implementer named this window. Why not now: a decision (lock, or a post-cancel re-check that puts such an order on hold with a note)
+
+### Checked
+Goal and all bullets (schedule on transport error, +15 min, unique per order; run-time re-check of status and invoice meta before the lookup and again before the cancel; `wc_order_id` + `source` filter; none → payload cleared; cancel with the plan's reason, note, both metas cleared only after every cancel; 403 note; one retry after 1 h; readme Unreleased line and FAQ) · tree MATCH: `vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/ScoperConfigTest.php` → 61 passed before my changes, 62 passed (307 assertions) after; `composer stan` → `[OK] No errors`; `composer lint` → clean; shop walkthrough taken from the log (logged, tree match) · conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis. Server contract: `InvoiceResource` sends `number`, `is_draft`, `cancels_invoice_id`, `metadata`; the SDK's `invoices()->list($query)` and `request()` signatures match. One-invoice-per-order holds. Logs carry ids only. Order access uses WC CRUD only. Hook registered in `Plugin::boot()` · self-critique: all six claims verified; scoping of `scoper.inc.php` and `tests/Pest.php` is justified; the `get_bloginfo` fix alongside has a pinning test and is +1 line · walkthrough: short, logged by the implementer and reads as evidence.
+
+### Answers to the pressure-test questions
+1. No. `isOrphanCandidate()` runs on load and again on a freshly loaded order after the list, requiring `failed`, an empty `_vorgio_invoice_id`, the payload and a UUIDv7 op id. Tests "leaves an order alone…" (3 cases) and "does not cancel when the order recovers while the invoices are looked up" pass. The only window left is the cancel's own round trip (carried forward above).
+2. Yes. The `delete_meta_data` calls for payload and op id come after the loop, and every failure path `return`s before them. Tests "asks the merchant…" (op id kept) and "retries once…" (op id and payload kept, 3 cases) pass.
+3. Yes. The key is `OperationDerivation(opId)->idempotencyKey('invoice.cancel:<invoice id>')` and the body is a fixed reason. Test "replays the cancel under the same key after a lost answer" asserts the same key and an identical body.
+4. Acceptable. A 5xx, a conflict and a refused replay all keep the payload under Step 2's rule, and an invoice may exist (a 5xx can follow a commit) or is proven to exist (conflict). The reconciler acts only while the payload is there, so an extra schedule does no harm. 401, 403, 422 and 429 do not schedule (tests "schedules no orphan check…").
+
+## Step 5 — approved (2026-12-16)
+
+snagio: ticked

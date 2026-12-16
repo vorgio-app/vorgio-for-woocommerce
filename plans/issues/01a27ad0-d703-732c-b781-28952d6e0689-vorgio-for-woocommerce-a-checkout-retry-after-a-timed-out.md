@@ -114,7 +114,7 @@
 - **Risks:** merchants with existing tokens must create a new token, or edit theirs, to let the plugin cancel. The plugin must treat a 403 as "check by hand" (Step 5).
 - **Walkthrough:** none
 
-### Step 5 — Plugin: an order that stayed failed after an unknown outcome gets its orphaned invoice cancelled — ⬜ todo
+### Step 5 — Plugin: an order that stayed failed after an unknown outcome gets its orphaned invoice cancelled — ✅ done
 
 - **Goal:** Triage item 2, part 3.
   - When `CheckoutHandler` fails an order after a transport error (payload kept, outcome unknown), it schedules one Action Scheduler action `vorgio_wc_reconcile_order` 15 minutes later, `as_schedule_single_action` with the order id, unique per order.

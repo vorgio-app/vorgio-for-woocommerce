@@ -74,8 +74,11 @@ return [
         '/^WP_/',
     ],
 
+    // Global WordPress / WooCommerce / Action Scheduler functions. A call or
+    // a `function_exists()` check left out here is rewritten to the prefixed
+    // name, which no plugin defines.
     'exclude-functions' => [
-        '/^(wp|wc|do_action|apply_filters|add_action|add_filter|esc_|__|_e|_x|register_|sanitize_|get_option|update_option|delete_option|plugin_dir_|home_url|admin_url|wp_die|current_user_can|wp_send_json|wp_nonce_|wp_verify_)/',
+        '/^(as_|get_bloginfo$|wp|wc|do_action|apply_filters|add_action|add_filter|esc_|__|_e|_x|register_|sanitize_|get_option|update_option|delete_option|plugin_dir_|home_url|admin_url|wp_die|current_user_can|wp_send_json|wp_nonce_|wp_verify_)/',
     ],
 
     'exclude-constants' => [

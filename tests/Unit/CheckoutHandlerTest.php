@@ -9,6 +9,7 @@ use Psr\Http\Message\RequestInterface;
 use Vorgio\Support\OperationDerivation;
 use Vorgio\Util\Uuid;
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
+use Vorgio\WooCommerce\Checkout\OrphanReconciler;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
 
 it('stores the invoice from the data envelope and moves the order to on-hold', function () {
@@ -627,4 +628,95 @@ it('keeps the stored payload when the replay itself is refused with a 4xx', func
         ->and($order->get_status())->toBe('failed')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe($stored)
         ->and($stored)->toContain('Main 1');
+});
+
+it('schedules the orphan check 15 minutes out when the outcome of an attempt is unknown', function (array $answers) {
+    vorgio_test_mock_sdk($answers);
+    $order = vorgio_test_checkout_order(560);
+    $before = time();
+
+    expect((new CheckoutHandler())->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toHaveCount(1)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'][0]['hook'])->toBe(OrphanReconciler::HOOK)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'][0]['args'])->toBe([560])
+        ->and($GLOBALS['vorgio_wc_test_scheduled'][0]['group'])->toBe(OrphanReconciler::GROUP)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'][0]['timestamp'])
+        ->toBeGreaterThanOrEqual($before + 900)->toBeLessThanOrEqual(time() + 900);
+})->with([
+    'transport error' => fn () => vorgio_test_timed_out_attempt(),
+    '503 after the SDK retries' => fn () => array_map(
+        static fn (): Response => vorgio_test_problem(503, 'Service Unavailable', 'Down for maintenance.'),
+        range(1, 4),
+    ),
+]);
+
+it('schedules no orphan check when the answer proves nothing was created', function (array $answers) {
+    vorgio_test_mock_sdk($answers);
+    $order = vorgio_test_checkout_order(561);
+
+    expect((new CheckoutHandler())->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toBe([]);
+})->with([
+    '422 validation' => fn () => [vorgio_test_problem(422, 'Validation failed', 'The client.email field is required.', [
+        'errors' => ['client.email' => ['The client.email field is required.']],
+    ])],
+    '403 forbidden' => fn () => [vorgio_test_problem(403, 'Forbidden', 'The token lacks the checkouts:write ability.')],
+]);
+
+it('schedules the orphan check once per order across repeated unknown outcomes', function () {
+    vorgio_test_mock_sdk([...vorgio_test_timed_out_attempt(), ...vorgio_test_timed_out_attempt()]);
+    $order = vorgio_test_checkout_order(562);
+    $handler = new CheckoutHandler();
+
+    $handler->handle($order);
+    $handler->handle($order);
+
+    expect($GLOBALS['vorgio_wc_test_scheduled'])->toHaveCount(1);
+});
+
+it('schedules the orphan check when a conflict proves an invoice whose amounts the order no longer has', function () {
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+    ]);
+    $order = vorgio_test_checkout_order(563);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $GLOBALS['vorgio_wc_test_scheduled'] = [];
+    $order->add_item(new WC_OrderItemStub(name: 'Gadget', quantity: 1, subtotal: 5.0, total: 5.0, id: 22));
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toHaveCount(1)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'][0]['args'])->toBe([563]);
+});
+
+it('schedules the orphan check when the replay of a proven invoice is refused', function () {
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_problem(402, 'Quota exceeded', 'The monthly invoice quota is used up.'),
+    ]);
+    $order = vorgio_test_checkout_order(564);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $GLOBALS['vorgio_wc_test_scheduled'] = [];
+    $order->set_billing_address_1('Side Street 2');
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toHaveCount(1)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'][0]['args'])->toBe([564]);
+});
+
+it('schedules the orphan check of a second order while the first one is pending', function () {
+    // Action Scheduler before 4.0 matches `unique` on hook and group alone.
+    vorgio_test_mock_sdk([...vorgio_test_timed_out_attempt(), ...vorgio_test_timed_out_attempt()]);
+    $handler = new CheckoutHandler();
+
+    $handler->handle(vorgio_test_checkout_order(565));
+    $handler->handle(vorgio_test_checkout_order(566));
+
+    expect(array_column($GLOBALS['vorgio_wc_test_scheduled'], 'args'))->toBe([[565], [566]]);
 });

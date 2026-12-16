@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Vorgio\WooCommerce;
 
 use Vorgio\WooCommerce\Admin\OrderAdmin;
+use Vorgio\WooCommerce\Checkout\OrphanReconciler;
 use Vorgio\WooCommerce\Webhook\WebhookController;
 
 /**
- * Boot orchestrator. Wires gateway registration, webhook REST route, and
- * order-admin meta box once WooCommerce is loaded. The invoice is issued by
- * the gateway itself ({@see Gateway::process_payment()}), not by a hook.
+ * Boot orchestrator. Wires gateway registration, webhook REST route,
+ * order-admin meta box and the orphaned-invoice check once WooCommerce is
+ * loaded. The invoice is issued by the gateway itself
+ * ({@see Gateway::process_payment()}), not by a hook.
  */
 final class Plugin
 {
@@ -34,6 +36,7 @@ final class Plugin
 
         (new WebhookController())->register();
         (new OrderAdmin())->register();
+        (new OrphanReconciler())->register();
     }
 
     /**
