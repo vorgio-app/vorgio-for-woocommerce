@@ -809,3 +809,7 @@ Setup: a temporary mu-plugin in the shop volume (hooks `vorgio_wc_sdk_client`, d
 
 ### Carry forward
 - none
+
+## Full suite (2026-12-16)
+
+- **Result:** GREEN — reported by the user (composer test, after Steps 6–8)
