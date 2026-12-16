@@ -27,13 +27,16 @@ class Gateway extends WC_Payment_Gateway
     /** The one currency Vorgio issues invoices in. */
     public const CURRENCY = 'EUR';
 
+    /** The WooCommerce features the gateway supports, in both checkouts. */
+    public const SUPPORTS = ['products'];
+
     public function __construct()
     {
         $this->id = self::ID;
         $this->method_title = __('Pay by invoice (Vorgio)', 'vorgio-for-woocommerce');
         $this->method_description = __('Issue a Vorgio invoice on checkout and email it to the customer. The order is held until Vorgio confirms the invoice was sent (and optionally paid).', 'vorgio-for-woocommerce');
         $this->has_fields = false;
-        $this->supports = ['products'];
+        $this->supports = self::SUPPORTS;
 
         $this->init_form_fields();
         $this->init_settings();

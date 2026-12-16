@@ -255,3 +255,21 @@ if (! function_exists('wc_tax_enabled')) {
         return $GLOBALS['vorgio_wc_test_tax_enabled'] ?? true;
     }
 }
+
+if (! function_exists('wp_register_script')) {
+    /**
+     * Records the script in `$GLOBALS['vorgio_wc_test_scripts']` by handle as
+     * `{src, deps, ver, args}`, like WordPress keeping the first registration
+     * of a handle.
+     */
+    function wp_register_script(string $handle, $src, array $deps = [], $ver = false, $args = []): bool
+    {
+        if (isset($GLOBALS['vorgio_wc_test_scripts'][$handle])) {
+            return false;
+        }
+
+        $GLOBALS['vorgio_wc_test_scripts'][$handle] = ['src' => $src, 'deps' => $deps, 'ver' => $ver, 'args' => $args];
+
+        return true;
+    }
+}

@@ -59,7 +59,7 @@ which PHP-Scoper would prefix today, so the build config comes first.
 - **Risks:** an over-broad exclusion (e.g. `Automattic`) would leave a bundled package unscoped; none is bundled today.
 - **Walkthrough:** none
 
-### Step 2 — Register the block payment method type and declare block-checkout compatibility — ⬜ todo
+### Step 2 — Register the block payment method type and declare block-checkout compatibility — ✅ done
 
 - **Goal:** `src/Blocks/PaymentMethodType.php` (name `vorgio`) is registered from `Plugin::boot()` on `woocommerce_blocks_payment_method_type_registration`; `is_active()` follows D3, `get_payment_method_data()` follows D5, `get_payment_method_script_handles()` registers `assets/js/blocks-checkout.js` with its WP/WC dependencies; the bootstrap declares `cart_checkout_blocks`. Tests pin that the plugin hooks neither `woocommerce_checkout_order_processed` nor a Store API checkout action (D1), and that a second `process_payment()` for the same order sends the same `Idempotency-Key`, plus the failure result (extend the existing GatewayTest cases rather than duplicate).
 - **Files:** `src/Blocks/PaymentMethodType.php` (new); `src/Plugin.php` — the hook; `vorgio-for-woocommerce.php` — the declaration; `tests/Stubs/wc-classes.php` — stubs for `AbstractPaymentMethodType` and the registry, in their WooCommerce namespace; `tests/Unit/BlocksPaymentMethodTypeTest.php` (new); `tests/Unit/GatewayTest.php`.

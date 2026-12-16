@@ -464,6 +464,97 @@ class WC_TaxItemStub extends WC_OrderItemStub
     }
 }
 
+/**
+ * Stand-in for WooCommerce Blocks' AbstractPaymentMethodType, with its
+ * defaults: settings read through get_setting(), always active, no scripts,
+ * `products` as the one supported feature and no client data. Properties stay
+ * untyped like WooCommerce's, so a subclass can redeclare `$name`.
+ */
+abstract class AbstractPaymentMethodTypeStub
+{
+    /** @var string */
+    protected $name = '';
+
+    /** @var array<string, mixed> */
+    protected $settings = [];
+
+    abstract public function initialize();
+
+    protected function get_setting($name, $default = '')
+    {
+        return $this->settings[$name] ?? $default;
+    }
+
+    public function get_name()
+    {
+        return $this->name;
+    }
+
+    public function is_active()
+    {
+        return true;
+    }
+
+    public function get_payment_method_script_handles()
+    {
+        return [];
+    }
+
+    public function get_payment_method_script_handles_for_admin()
+    {
+        return $this->get_payment_method_script_handles();
+    }
+
+    public function get_supported_features()
+    {
+        return ['products'];
+    }
+
+    public function get_payment_method_data()
+    {
+        return [];
+    }
+}
+
+/**
+ * Stand-in for WooCommerce Blocks' PaymentMethodRegistry: keeps what is
+ * registered by name and, like WooCommerce, refuses a second integration
+ * under a name already taken.
+ */
+final class PaymentMethodRegistryStub
+{
+    /** @var array<string, AbstractPaymentMethodTypeStub> */
+    private array $registered = [];
+
+    public function register(AbstractPaymentMethodTypeStub $integration): bool
+    {
+        $name = $integration->get_name();
+        if (isset($this->registered[$name])) {
+            return false;
+        }
+
+        $this->registered[$name] = $integration;
+
+        return true;
+    }
+
+    /**
+     * @return array<string, AbstractPaymentMethodTypeStub>
+     */
+    public function get_all_registered(): array
+    {
+        return $this->registered;
+    }
+}
+
+if (! class_exists(\Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType::class, false)) {
+    class_alias(AbstractPaymentMethodTypeStub::class, \Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType::class);
+}
+
+if (! class_exists(\Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry::class, false)) {
+    class_alias(PaymentMethodRegistryStub::class, \Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry::class);
+}
+
 if (! class_exists(\WC_Order_Item_Shipping::class, false)) {
     class_alias(WC_ShippingItemStub::class, \WC_Order_Item_Shipping::class);
 }

@@ -119,3 +119,80 @@ Goal (exclusion added, scan + class-list tests) met · tree MATCH; ran `vendor/b
 ## Step 1 — approved (2026-12-16)
 
 snagio: ticked
+commit: 25b509a
+
+## Step 2 — started (2026-12-16)
+
+base_sha: 25b509a8dee23f0e023014afc527d81b8c92ac3f
+mode: fresh
+dirty: plans/issues/01a2644f-69f8-72ed-87f8-d5aea884f97f-vorgio-for-woocommerce-support-the-block-based-checkout.log.md
+dirty: plans/issues/01a2644f-69f8-72ed-87f8-d5aea884f97f-vorgio-for-woocommerce-support-the-block-based-checkout.md
+
+## Step 2 — implemented (2026-12-16)
+
+base_sha: 25b509a8dee23f0e023014afc527d81b8c92ac3f
+
+### Changed
+- `src/Blocks/PaymentMethodType.php` (new) — `AbstractPaymentMethodType` named `vorgio`; `initialize()` reads `SdkFactory::settings()`; `is_active()` = enabled `yes` + non-blank token (D3); `get_payment_method_data()` returns exactly `title`, `description`, `supports` (D5), non-scalar settings become `''`; `get_payment_method_script_handles()` registers `vorgio-blocks-checkout` → `assets/js/blocks-checkout.js` with `wc-blocks-registry`, `wc-settings`, `wp-element`, `wp-html-entities`, plugin version, in footer. Plugin file and version are constructor-injected so the class reads no global constant.
+- `src/Plugin.php` — `boot()` hooks `woocommerce_blocks_payment_method_type_registration` behind `class_exists(AbstractPaymentMethodType::class)`; `registerBlocksPaymentMethod(PaymentMethodRegistry)` registers the type with `VORGIO_WC_PLUGIN_FILE` / `VORGIO_WC_VERSION`.
+- `src/Gateway.php` — `SUPPORTS = ['products']` constant, used by the gateway and the blocks type (one list for both checkouts).
+- `vorgio-for-woocommerce.php` — `FeaturesUtil::declare_compatibility('cart_checkout_blocks', …)` next to `custom_order_tables`.
+- `phpstan.neon.dist` — `vorgio-for-woocommerce.php` added to `scanFiles` so PHPStan discovers the `VORGIO_WC_*` constants `Plugin` now reads (fix at cause, no ignore).
+- `tests/Stubs/wc-classes.php` — `AbstractPaymentMethodTypeStub` / `PaymentMethodRegistryStub`, aliased to their WooCommerce namespaced names (the file is unbracketed-namespace, so class_alias like the other stubs).
+- `tests/Stubs/wp-functions.php`, `tests/Pest.php` — `wp_register_script` stub recording into `vorgio_wc_test_scripts`, reset per test.
+- `tests/Unit/BlocksPaymentMethodTypeTest.php` (new) — name, is_active matrix, D3 (stays active for a cart `is_available()` refuses), D5 with every form-field key set to a sentinel, non-text title/description, supports, script registration.
+- `tests/Unit/GatewayTest.php` — new: two successful `process_payment()` calls send the same `Idempotency-Key`; the hook test now pins no `woocommerce_checkout_order_processed`, no `woocommerce_store_api_*`, no `woocommerce_rest_checkout_*` action/filter, and the blocks registration hook present. Failure path already covered by the existing "returns failure with the customer notice…" case — not duplicated.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/BlocksPaymentMethodTypeTest.php tests/Unit/GatewayTest.php tests/Unit/ScoperConfigTest.php → Tests:    41 passed (81 assertions)
+composer lint → "files":[] (clean)
+composer stan → [OK] No errors
+```
+tree: f865b1282cfe5c5743e8a9e53c0d38d1401100e4
+
+### Self-critique
+- `Plugin::registerBlocksPaymentMethod()` itself is not executed in a test: it reads `VORGIO_WC_PLUGIN_FILE` / `VORGIO_WC_VERSION`, and defining them in a test would leak into `PayloadBuilder`'s `source_version` for the rest of the run. The tests construct `PaymentMethodType` directly and register it in the registry stub; the hook registration is asserted in GatewayTest.
+- The `class_exists` guard's false branch (WooCommerce without Blocks) cannot be tested — the stub defines the class for the whole process.
+- Title/description are not given a fallback to the gateway form-field defaults (as WooCommerce's own cheque/BACS integrations do): `is_active()` needs `enabled=yes`, and enabling the gateway stores all settings incl. defaults. A missing title would render an empty label — Step 3's script may want a fallback.
+- Considered reading title/description from a `Gateway` instance instead of settings; rejected because the Gateway constructor adds an admin-save action, and the integration is initialised on every request.
+- `assets/js/blocks-checkout.js` does not exist yet (Step 3); the handle points at it.
+
+### Pressure-test questions for the reviewer
+1. D5: can any path put the token, webhook secret or base URL into `get_payment_method_data()` — check the sentinel test covers every settings key.
+2. Is `scanFiles: vorgio-for-woocommerce.php` an acceptable way to give PHPStan the constants (it only parses the file), or would a dedicated phpstan bootstrap be preferred?
+3. Do the stub signatures (untyped `$name`/`$settings`, `get_setting` default `''`) match WooCommerce closely enough that the real parent behaves the same?
+
+## Step 2 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `PaymentMethodType` (name `vorgio`, `is_active` = enabled + non-blank token per D3, data = title/description/supports per D5, script handle `vorgio-blocks-checkout` with WP/WC deps, version, footer) registered from `Plugin::boot()` behind `class_exists(AbstractPaymentMethodType::class)`; `cart_checkout_blocks` declared on `before_woocommerce_init`; D1 hook test and same-Idempotency-Key test added; failure result covered by the existing GatewayTest case (line 57), not duplicated · Verify: `vendor/bin/pest tests/Unit/BlocksPaymentMethodTypeTest.php tests/Unit/GatewayTest.php tests/Unit/ScoperConfigTest.php` → 41 passed (81 assertions), re-run here (tree MATCH); `composer lint` → `"files":[]` · static analysis: `composer stan` → [OK] No errors, no baseline entry or ignore added (constants solved via `scanFiles`, parse-only) · conventions: Non-negotiables (no secret reaches the browser; no new invoice path), Framework correctness (strict_types, hook in `boot()`, `declare_compatibility`), Tests & hygiene (stubs extended, not mocked around), Static analysis · self-critique: all five claims checked — unexecuted `registerBlocksPaymentMethod()` is a one-liner, its hook registration asserted in GatewayTest; untestable guard false-branch accepted; missing title fallback noted for Step 3 (enabling via the settings form stores every field incl. defaults, so not a defect here); script file arrives in Step 3 as the plan says · walkthrough: n/a (Walkthrough: none).
+
+### Answers to the pressure-test questions
+1. No. `get_payment_method_data()` builds a literal three-key array from `textSetting('title')`, `textSetting('description')` and `Gateway::SUPPORTS`; no other key of `$this->settings` is read on that path. The sentinel test sets every key from `(new Gateway())->form_fields` (so api_token, webhook secret(s), base URL included) to `sentinel-<key>` and asserts the JSON-encoded data contains no `sentinel-`; the array test shows a non-scalar title/description holding secret-like values becomes `''`.
+2. Acceptable. `scanFiles` only parses the bootstrap for symbol discovery (it is never executed, unlike `bootstrapFiles`), so the `define()`d `VORGIO_WC_VERSION` / `VORGIO_WC_PLUGIN_FILE` become known without an ignore; `composer stan` is clean. A dedicated phpstan bootstrap would duplicate the constants.
+3. Yes. WooCommerce's `AbstractPaymentMethodType` declares untyped `protected $name = ''` / `$settings = []`, abstract `initialize()`, `get_setting($name, $default = '')` returning `isset($this->settings[$name]) ? … : $default` (same result as the stub's `??`, incl. null → default), `is_active()` true, empty script handles, `['products']` supported features, `[]` data. The subclass's added return types (`: void`, `: bool`, `: array`) are legal covariant narrowing against the untyped real parent, so behaviour matches.
+
+## Step 2 — approved (2026-12-16)
+
+snagio: ticked

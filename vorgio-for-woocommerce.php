@@ -44,11 +44,17 @@ if (! is_file($autoloader)) {
 
 require_once $autoloader;
 
-// HPOS compatibility declaration must run on `before_woocommerce_init`.
+// Compatibility declarations (HPOS, Cart and Checkout blocks) must run on
+// `before_woocommerce_init`.
 add_action('before_woocommerce_init', static function (): void {
     if (class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)) {
         \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility(
             'custom_order_tables',
+            VORGIO_WC_PLUGIN_FILE,
+            true,
+        );
+        \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility(
+            'cart_checkout_blocks',
             VORGIO_WC_PLUGIN_FILE,
             true,
         );

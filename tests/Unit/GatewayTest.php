@@ -103,11 +103,40 @@ it('returns failure without calling Vorgio for an unknown order', function () {
         ->and($history)->toHaveCount(0);
 });
 
-it('registers no woocommerce_checkout_order_processed hook', function () {
+it('sends the same Idempotency-Key when process_payment runs twice for one order', function () {
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_checkout_created(),
+        vorgio_test_checkout_created()->withHeader('Idempotency-Replay', 'true'),
+    ]);
+    $order = vorgio_test_checkout_order(603);
+    $gateway = new Gateway();
+
+    $first = $gateway->process_payment(603);
+    $second = $gateway->process_payment(603);
+
+    expect($first['result'])->toBe('success')
+        ->and($second['result'])->toBe('success')
+        ->and($history)->toHaveCount(2)
+        ->and(vorgio_test_idempotency_key($history, 0))->not->toBe('')
+        ->and(vorgio_test_idempotency_key($history, 1))->toBe(vorgio_test_idempotency_key($history, 0))
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->get_status())->toBe('on-hold');
+});
+
+it('issues the invoice only through process_payment: no classic or Store API checkout hook', function () {
     Plugin::instance()->boot();
 
-    expect($GLOBALS['vorgio_wc_test_actions'])->not->toHaveKey('woocommerce_checkout_order_processed')
-        ->and($GLOBALS['vorgio_wc_test_filters'])->toHaveKey('woocommerce_payment_gateways');
+    $hooks = [...array_keys($GLOBALS['vorgio_wc_test_actions']), ...array_keys($GLOBALS['vorgio_wc_test_filters'])];
+    $checkoutHooks = array_values(array_filter(
+        $hooks,
+        static fn (string $hook): bool => $hook === 'woocommerce_checkout_order_processed'
+            || str_starts_with($hook, 'woocommerce_store_api_')
+            || str_starts_with($hook, 'woocommerce_rest_checkout_'),
+    ));
+
+    expect($checkoutHooks)->toBe([])
+        ->and($GLOBALS['vorgio_wc_test_filters'])->toHaveKey('woocommerce_payment_gateways')
+        ->and($GLOBALS['vorgio_wc_test_actions'])->toHaveKey('woocommerce_blocks_payment_method_type_registration');
 });
 
 it('renames the tax rate field to a fallback and keeps its settings key', function () {
