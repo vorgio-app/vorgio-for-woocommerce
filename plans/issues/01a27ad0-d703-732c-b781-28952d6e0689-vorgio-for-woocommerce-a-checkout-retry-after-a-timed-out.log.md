@@ -496,3 +496,25 @@ Goal and all bullets (schedule on transport error, +15 min, unique per order; ru
 ## Step 5 — approved (2026-12-16)
 
 snagio: ticked
+commit: 2ee6f51
+
+## Browser test (2026-12-16)
+
+- **Result:** PASSED — re-run after Steps 2–5: classic checkout ends on-hold, a lost first answer is taken over on the same order, and the orphan of a changed-cart retry is cancelled by the reconciler
+- **Guide:** plans/issues/browser-tests/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+- **Base URL / roles:** http://localhost:8080 · guest (classic checkout), admin (order screen); app checked through its DB (`accounting_local`)
+- **AC source:** plan + snapshot 2026-12-15 (fresh); TC-3 derived from the description, extended by Step 5's reconciler
+- **Tested by:** Claude (Playwright MCP)
+
+Re-run selection: TC-1, TC-2, TC-3, as the classic-checkout surface changed in Steps 2 and 5 and no later review section holds a walkthrough table of it.
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | classic checkout still ends on-hold, payload meta removed | PASS | order 30 On hold, TEST-22 + "View in Vorgio →", payload meta empty, no reconcile action scheduled |
+| TC-2 | lost first answer + changed billing → replay → on-hold with invoice + note | PASS | order 31 Failed (TEST-23 already in app, action 16 pending) → street changed → order-received/31, On hold, TEST-23, D4 note, payload empty, 1 invoice for order 31; action 16 run by id → no-op, TEST-23 not cancelled |
+| TC-3 | derived negative: changed amounts never take over the first invoice; orphan cancelled | PASS | order 32 failed (TEST-24), 2nd item → new order 33 on-hold TEST-25; action 17 run by id → TEST-24 cancelled by TEST-26, cancel note on order 32 (still Failed), op id + payload cleared, TEST-25 open |
+
+Setup: a temporary mu-plugin in the shop volume (hooks `vorgio_wc_sdk_client`, drops one answer after it reached the app, SDK retries off) produced the lost answers. It was removed afterwards, and the one-shot option was already consumed. Team `studio-becker` `teams.plan` was raised from free to studio for the run and restored to `free`. Console: only 403s from navigating to `wp-login.php?action=logout` without a nonce (the test's own navigation); 0 errors from the checkout or the order screen.
+
+### Carry forward
+- none

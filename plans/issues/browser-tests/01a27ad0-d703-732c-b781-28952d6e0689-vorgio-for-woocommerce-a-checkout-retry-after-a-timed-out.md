@@ -1,6 +1,7 @@
 # Browser test: 01a27ad0-d703-732c-b781-28952d6e0689 — a checkout retry after a timed-out first attempt fails with 409 instead of taking over the invoice already created
 
 **Date:** 2026-12-16 · **Branch:** main · **Base URL:** http://localhost:8080 (app: http://localhost:8000)
+**Re-run (2026-12-16, after Steps 2–5):** TC-1, TC-2, TC-3 — classic-checkout surface changed in steps 2 and 5 (`src/Checkout/CheckoutHandler.php`, new `src/Checkout/OrphanReconciler.php`); no later review section holds a walkthrough table of it. TC-3 also checks the triage fix of its own carry-forward (Step 5: the orphaned invoice is cancelled).
 **AC source:** plan + snapshot 2026-12-15 (snapshot fresh). AC 1–3 are unit-test criteria ("Test: …"); TC-2 and TC-3 prove their behaviour end to end in the real shop against the real local app, AC 4 is TC-1.
 
 ## Preconditions
@@ -22,7 +23,7 @@
 4. Open the order in the admin order screen. Expect: status **On hold** ("In Wartestellung"), the **Vorgio invoice** panel shows an invoice number and link; `_vorgio_checkout_payload` empty (WP-CLI read-back).
 
 **Expected:** order on-hold with invoice id/number/url, payload meta deleted.
-**Evidence:** Order 24 → order-received, admin: On hold, panel "Number: TEST-15" + "View in Vorgio →" (?mode=test), `_vorgio_invoice_id/number/url` set, `_vorgio_checkout_payload` empty; console 0 errors.
+**Evidence:** Re-run: order 30 → order-received/30, admin On hold, TEST-22 + "View in Vorgio →", payload meta empty, no reconcile action scheduled. (Earlier run: order 24 → order-received, admin: On hold, panel "Number: TEST-15" + "View in Vorgio →" (?mode=test), `_vorgio_invoice_id/number/url` set, `_vorgio_checkout_payload` empty; console 0 errors.)
 
 ---
 
@@ -39,7 +40,7 @@
 6. App: exactly one invoice for this `wc_order_id`, its number equals the panel's.
 
 **Expected:** the same order takes over the invoice of the lost first attempt; no second invoice; D4 note present.
-**Evidence:** Order 25: first Place order → notice "We could not issue your invoice…", order Failed ("simulated lost answer"), app already held TEST-16 (wc_order_id 25). Street changed to "Zweite Straße 2", Place order → order-received/25, On hold, panel TEST-16, D4 note "This order took over the Vorgio invoice of an earlier checkout attempt…", payload meta empty; app: exactly 1 invoice for order 25, total invoice count unchanged (682).
+**Evidence:** Re-run: order 31 lost answer → notice "We could not issue your invoice…", Failed, app held TEST-23, reconcile action 16 pending; street → "Zweite Straße 2", Place order → order-received/31, On hold, TEST-23 panel + link, D4 note, payload empty; app: 1 invoice for order 31, total unchanged (689). Running action 16 by id afterwards → no-op (order still on-hold, TEST-23 not cancelled). (Earlier run: Order 25: first Place order → notice "We could not issue your invoice…", order Failed ("simulated lost answer"), app already held TEST-16 (wc_order_id 25). Street changed to "Zweite Straße 2", Place order → order-received/25, On hold, panel TEST-16, D4 note "This order took over the Vorgio invoice of an earlier checkout attempt…", payload meta empty; app: exactly 1 invoice for order 25, total invoice count unchanged (682).)
 
 ---
 
@@ -51,8 +52,9 @@
 1. Set `vorgio_test_drop_next`, classic checkout with 1 × `VORGIO-TEST-1`, **Place order** → failed order, one invoice in the app.
 2. Add a second `VORGIO-TEST-1` to the cart (`/?add-to-cart=12`), return to `/classic-checkout/`, **Place order**.
 3. Expect: the cart hash changed, so WooCommerce creates a new order or the changed body is refused; in either case no order shows an invoice whose total differs from the order total, and no order holds two invoices.
+4. (since Step 5) Run the failed order's pending `vorgio_wc_reconcile_order` action by id (`bin/wp-env.sh wp action-scheduler action run <id>`; it is 15 min out). Expect: the first order's invoice is cancelled in the app, the failed order gets a note naming it, the new order's invoice stays open.
 
 **Expected:** no wrong invoice is taken over; each order has at most one invoice and its total matches.
-**Evidence:** Order 26 failed (lost answer, TEST-17 in app); 2nd item added (total €39,98) → WooCommerce created new order 27, on-hold with its own TEST-18 (amount 2× of TEST-17); order 26 stays failed without an invoice — no order took over an invoice with other amounts. TEST-17 stays orphaned in the app (changed-cart case, outside this issue's scope).
+**Evidence:** Re-run: order 32 failed (lost answer, TEST-24 in app, action 17 pending); 2nd item (€39,98) → new order 33 on-hold TEST-25; action 17 run → TEST-24 cancelled by TEST-26, order 32 stays Failed with note "Vorgio invoice TEST-24 was cancelled: …answer was lost and the order failed.", op id + payload cleared, `_vorgio_cancelled_invoice_ids` = TEST-24's id; TEST-25 open. (Earlier run: Order 26 failed (lost answer, TEST-17 in app); 2nd item added (total €39,98) → WooCommerce created new order 27, on-hold with its own TEST-18 (amount 2× of TEST-17); order 26 stays failed without an invoice — no order took over an invoice with other amounts. TEST-17 stays orphaned in the app (changed-cart case, then outside this issue's scope).)
 
 ---

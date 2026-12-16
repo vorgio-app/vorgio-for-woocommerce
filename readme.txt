@@ -35,7 +35,7 @@ The plugin never embeds your Vorgio API token in the browser. All API calls run 
 
 = Where do I get an API token? =
 
-In your Vorgio team settings, create an API token using the **Payment-provider integration** preset — that grants `checkouts:write` with a sensible rate limit.
+In your Vorgio team settings, create an API token using the **Shop checkout (one-shot)** preset. It grants `checkouts:write` for the checkout, `invoices:read` and `invoices:cancel` for cleaning up after a failed order, `invoices:mark-paid` and `webhooks:manage`.
 
 = Does the plugin store sensitive customer data? =
 
@@ -56,6 +56,7 @@ The order is held with status `failed` and a structured note describing the erro
 * Fix: a Vorgio order now stays unpaid and on-hold after checkout. Earlier versions let WooCommerce mark it paid ("Payment complete") at once, which moved it to processing before the invoice was sent or paid.
 * Fix: checkouts are accepted by the Vorgio API again. Each invoice position now carries the id, date and description the API requires, and its amount is the line total, so a line with quantity 2 is invoiced twice. A retried checkout sends the same positions, so it never creates a second invoice.
 * Fix: a webhook delivered twice changes the order only once (no second note or status change).
+* Fix: the release build no longer renames WordPress's `get_bloginfo()` and Action Scheduler's functions, so `{site_name}` in the email templates is filled in again.
 * Fix: a stored base URL of `https://app.vorgio.example` from an earlier version is treated as empty and falls back to `https://vorgio.app`.
 
 = 0.1.0 =
