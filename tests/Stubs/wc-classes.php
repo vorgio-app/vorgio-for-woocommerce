@@ -201,6 +201,15 @@ class WC_OrderStub
         return $this->total;
     }
 
+    /**
+     * Like WC_Order::set_total(): the order was recalculated, e.g. after the
+     * merchant added an item.
+     */
+    public function set_total(float $total): void
+    {
+        $this->total = $total;
+    }
+
     public function get_total_tax(): float
     {
         return $this->totalTax;

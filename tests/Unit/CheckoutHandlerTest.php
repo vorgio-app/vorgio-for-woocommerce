@@ -10,6 +10,9 @@ use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Checkout\OrphanReconciler;
 use Vorgio\WooCommerce\Gateway;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
+use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
+use Vorgio\WooCommerce\Tests\Stubs\WC_ShippingItemStub;
+use Vorgio\WooCommerce\Tests\Stubs\WC_TaxItemStub;
 use Vorgio\WooCommerce\Webhook\WebhookController;
 
 it('stores the invoice from the data envelope and moves the order to on-hold', function () {
@@ -440,6 +443,7 @@ it('fails the order without a replay when the order amounts changed since the fi
     $handler->handle($order);
     // E.g. the merchant added an item before the customer paid the failed order.
     $order->add_item(new WC_OrderItemStub(name: 'Gadget', quantity: 1, subtotal: 5.0, total: 5.0, id: 22));
+    $order->set_total(15.0);
 
     expect($handler->handle($order))->toBeFalse()
         ->and($order->get_status())->toBe('failed')
@@ -677,6 +681,7 @@ it('schedules the orphan check when a conflict proves an invoice whose amounts t
     $handler->handle($order);
     $GLOBALS['vorgio_wc_test_scheduled'] = [];
     $order->add_item(new WC_OrderItemStub(name: 'Gadget', quantity: 1, subtotal: 5.0, total: 5.0, id: 22));
+    $order->set_total(15.0);
 
     expect($handler->handle($order))->toBeFalse()
         ->and($order->get_status())->toBe('failed')
@@ -788,4 +793,210 @@ it('leaves a checkout without a takeover on-hold with trigger invoice.sent', fun
         ->and($order->get_status())->toBe('on-hold')
         ->and(vorgio_test_note_texts($order))->toBe(['Vorgio invoice 2026-0042 issued and queued for delivery.'])
         ->and($order->get_meta(WebhookController::META_SENT_APPLIED_INVOICE))->toBe('');
+});
+
+/** Tax rate ids of the orders below: 19 % (standard) and 7 % (reduced). */
+const VORGIO_TEST_RATE_STANDARD = 1;
+const VORGIO_TEST_RATE_REDUCED = 7;
+
+const VORGIO_TEST_MIXED_RATE_NOTE = 'Vorgio checkout failed: The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued.';
+
+/**
+ * An item's `get_taxes()` for one rate: `$subtotalTax` before, `$totalTax` after discounts.
+ *
+ * @return array<string, array<int, string>>
+ */
+function vorgio_test_taxes(int $rateId, float $subtotalTax, ?float $totalTax = null): array
+{
+    return [
+        'total' => [$rateId => (string) ($totalTax ?? $subtotalTax)],
+        'subtotal' => [$rateId => (string) $subtotalTax],
+    ];
+}
+
+/**
+ * An order taxed like WooCommerce records it: net line amounts, their taxes
+ * by rate id and one tax line per rate, plus the order total the customer pays.
+ *
+ * @param  array<int, WC_OrderItemStub>  $lineItems
+ * @param  array<int, WC_OrderItemStub>  $shippingItems
+ */
+function vorgio_test_taxed_order(int $id, array $lineItems, float $total, array $shippingItems = [], float $discount = 0.0): WC_OrderStub
+{
+    return new WC_OrderStub(
+        id: $id,
+        paymentMethod: Gateway::ID,
+        email: 'buyer@example.test',
+        firstName: 'Jane',
+        lastName: 'Doe',
+        address1: 'Main 1',
+        postcode: '10115',
+        city: 'Berlin',
+        discount: $discount,
+        lineItems: $lineItems,
+        shippingItems: $shippingItems,
+        total: $total,
+        taxItems: [
+            new WC_TaxItemStub(rateId: VORGIO_TEST_RATE_STANDARD, ratePercent: 19.0),
+            new WC_TaxItemStub(rateId: VORGIO_TEST_RATE_REDUCED, ratePercent: 7.0),
+        ],
+    );
+}
+
+/**
+ * An order with one item at 19 % and one at 7 %, which one invoice cannot carry.
+ */
+function vorgio_test_mixed_rate_order(int $id): WC_OrderStub
+{
+    return vorgio_test_taxed_order($id, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9)),
+        new WC_OrderItemStub(name: 'Book', subtotal: 20.0, total: 20.0, id: 32, productId: 2, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_REDUCED, 1.4)),
+    ], total: 33.30);
+}
+
+it('issues an invoice whose total matches the order total', function (Closure $makeOrder, float $expectedRate, int $expectedNetCents) {
+    vorgio_test_set_settings(['tax_rate' => '19']);
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    /** @var WC_OrderStub $order */
+    $order = $makeOrder();
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    $invoice = json_decode((string) $history[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR)['invoice'];
+    $netCents = array_sum(array_column($invoice['positions'], 'amount_cents'));
+    $invoiceCents = $netCents + (int) round($netCents * $invoice['tax_rate'] / 100);
+    $orderCents = (int) round($order->get_total() * 100);
+
+    expect($issued)->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and((float) $invoice['tax_rate'])->toBe($expectedRate)
+        ->and($netCents)->toBe($expectedNetCents)
+        ->and(abs($invoiceCents - $orderCents))->toBeLessThanOrEqual(count($invoice['positions']));
+})->with([
+    '19 %' => [fn () => vorgio_test_taxed_order(570, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9)),
+    ], total: 11.90), 19.0, 1000],
+    '7 %' => [fn () => vorgio_test_taxed_order(571, [
+        new WC_OrderItemStub(name: 'Book', subtotal: 20.0, total: 20.0, id: 32, productId: 2, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_REDUCED, 1.4)),
+    ], total: 21.40), 7.0, 2000],
+    '0 %' => [fn () => vorgio_test_taxed_order(572, [
+        new WC_OrderItemStub(name: 'Voucher', subtotal: 25.0, total: 25.0, id: 33, productId: 3),
+    ], total: 25.0), 0.0, 2500],
+    'taxed shipping' => [fn () => vorgio_test_taxed_order(573, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9)),
+    ], total: 17.73, shippingItems: [
+        new WC_ShippingItemStub(name: 'DHL', total: 4.90, id: 41, methodId: 'flat_rate', taxes: ['total' => [VORGIO_TEST_RATE_STANDARD => '0.931']]),
+    ]), 19.0, 1490],
+    'discount coupon' => [fn () => vorgio_test_taxed_order(574, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 8.0, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9, 1.52)),
+    ], total: 9.52, discount: 2.0), 19.0, 800],
+    // 9.99 entered including 19 %: WooCommerce stores the unrounded net.
+    'prices entered including tax' => [fn () => vorgio_test_taxed_order(575, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 8.394958, total: 8.394958, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.595042)),
+    ], total: 9.99), 19.0, 839],
+    'taxes off, prices gross at the fallback rate' => [function () {
+        $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
+
+        return vorgio_test_taxed_order(576, [
+            new WC_OrderItemStub(name: 'Widget', subtotal: 11.90, total: 11.90, id: 31, productId: 1),
+        ], total: 11.90);
+    }, 19.0, 1000],
+]);
+
+it('refuses a mixed-rate order before minting an operation id and calls Vorgio for none', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_mixed_rate_order(577);
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    expect($issued)->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and(vorgio_test_note_texts($order))->toBe([VORGIO_TEST_MIXED_RATE_NOTE])
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe('')
+        ->and(vorgio_test_last_saved_meta($order))->not->toHaveKeys([
+            CheckoutHandler::META_OPERATION_ID,
+            CheckoutHandler::META_CHECKOUT_PAYLOAD,
+            CheckoutHandler::META_CHECKOUT_STARTED_AT,
+        ])
+        ->and($history)->toHaveCount(0)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toBe([]);
+});
+
+it('issues the invoice on a retry once the mixed-rate cart is down to one rate', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_mixed_rate_order(578);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+
+    $order->remove_order_items('line_item');
+    $order->add_item(new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 33, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9)));
+    $order->set_total(11.90);
+
+    expect($handler->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
+        ->and($history)->toHaveCount(1);
+});
+
+it('refuses an order whose invoice total would differ by more than rounding, before storing or sending anything', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    // One position: up to 1 cent is rounding, 2 cents is not.
+    $order = vorgio_test_checkout_order(579);
+    $order->set_total(10.02);
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    expect($issued)->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and(vorgio_test_note_texts($order))->toBe([
+            'Vorgio checkout failed: The Vorgio invoice total would be 10.00 EUR, but the order total is 10.02 EUR. No invoice was issued.',
+        ])
+        ->and(vorgio_test_last_saved_meta($order))->not->toHaveKeys([
+            CheckoutHandler::META_CHECKOUT_PAYLOAD,
+            CheckoutHandler::META_CHECKOUT_STARTED_AT,
+        ])
+        ->and($history)->toHaveCount(0)
+        ->and($GLOBALS['vorgio_wc_test_scheduled'])->toBe([]);
+});
+
+it('issues the invoice on a retry once the order total matches again', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_checkout_order(580);
+    $order->set_total(10.50);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+
+    $order->set_total(10.0);
+
+    expect($handler->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($history)->toHaveCount(1);
+});
+
+it('issues the invoice and logs ids and cents only when the totals differ by rounding', function () {
+    vorgio_test_set_settings(['debug_logging' => 'yes']);
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_checkout_order(581);
+    $order->set_total(10.01);
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    $logged = implode("\n", array_column($GLOBALS['vorgio_wc_test_logs'], 'message'));
+
+    expect($issued)->toBeTrue()
+        ->and($history)->toHaveCount(1)
+        ->and($logged)->toContain('Invoice total differs from the order total by rounding. {"order_id":581,"invoice_total_cents":1000,"order_total_cents":1001,"tax_rate":0}');
+
+    foreach (['buyer@example.test', 'Jane', 'Doe', 'Main 1', '10115', 'Berlin', 'Widget'] as $personal) {
+        expect($logged)->not->toContain($personal);
+    }
+});
+
+it('logs nothing about the total when it matches the order total', function () {
+    vorgio_test_set_settings(['debug_logging' => 'yes']);
+    vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+
+    (new CheckoutHandler())->handle(vorgio_test_checkout_order(582));
+
+    expect(implode("\n", array_column($GLOBALS['vorgio_wc_test_logs'], 'message')))->not->toContain('differs from the order total');
 });

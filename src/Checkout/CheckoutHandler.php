@@ -20,7 +20,10 @@ use WC_Order;
  * Called from {@see Gateway::process_payment()}, the one point both the
  * classic and the block checkout pass through. Stashes the resulting Vorgio
  * invoice ID + number on order meta and moves the order to `on-hold`; a
- * failure moves it to `failed` with a note.
+ * failure moves it to `failed` with a note. An order one Vorgio invoice
+ * cannot represent (items on different tax rates, or an invoice total that
+ * would differ from the order total) is refused the same way, before
+ * anything is stored or sent.
  *
  * It must not run earlier (e.g. on `woocommerce_checkout_order_processed`):
  * an order that is no longer `pending` when WooCommerce asks
@@ -86,10 +89,27 @@ final class CheckoutHandler
             return false;
         }
 
+        $settings = SdkFactory::settings();
+        // Refused before an operation id is minted or a payload stored, so a
+        // retry with a fixed cart starts like a first attempt.
+        if (OrderTaxRate::forOrder($order, $settings) === null) {
+            $this->markFailed($order, __('The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued.', 'vorgio-for-woocommerce'));
+
+            return false;
+        }
+
         // The operation id comes first: the payload's position ids derive from it.
         $operationId = $this->operationIdFor($order);
 
-        $payload = PayloadBuilder::build($order, SdkFactory::settings(), $operationId);
+        $payload = PayloadBuilder::build($order, $settings, $operationId);
+        // Before anything is stored or sent: a wrong invoice is worse than none.
+        $totalMismatch = $this->totalMismatch($order, $payload);
+        if ($totalMismatch !== null) {
+            $this->markFailed($order, $totalMismatch);
+
+            return false;
+        }
+
         $firstPayload = $this->firstPayload($order, $operationId);
         if ($firstPayload === null) {
             $firstPayload = $payload;
@@ -219,6 +239,54 @@ final class CheckoutHandler
                 $invoiceLabel,
             ),
             SdkFactory::settings(),
+        );
+    }
+
+    /**
+     * Why the invoice `$payload` describes cannot stand for the order, or
+     * null when it can: the total the app will compute
+     * ({@see OrderTaxRate::invoiceTotalCents()}) must match the order total.
+     * Each position's amount is rounded to whole cents on its own, so a
+     * difference of up to one cent per position is rounding; it is logged
+     * (ids and cents only) and passes. Anything larger refuses the order.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function totalMismatch(WC_Order $order, array $payload): ?string
+    {
+        $invoice = is_array($payload['invoice'] ?? null) ? $payload['invoice'] : [];
+        $positions = is_array($invoice['positions'] ?? null) ? $invoice['positions'] : [];
+        $taxRate = (float) ($invoice['tax_rate'] ?? 0);
+        $amountsCents = array_map(
+            static fn ($position): int => is_array($position) ? (int) ($position['amount_cents'] ?? 0) : 0,
+            array_values($positions),
+        );
+
+        $invoiceCents = OrderTaxRate::invoiceTotalCents($amountsCents, $taxRate);
+        $orderCents = (int) round((float) $order->get_total() * 100);
+        $difference = abs($invoiceCents - $orderCents);
+
+        if ($difference === 0) {
+            return null;
+        }
+
+        if ($difference <= count($amountsCents)) {
+            Logger::info('Invoice total differs from the order total by rounding.', [
+                'order_id' => (int) $order->get_id(),
+                'invoice_total_cents' => $invoiceCents,
+                'order_total_cents' => $orderCents,
+                'tax_rate' => $taxRate,
+            ]);
+
+            return null;
+        }
+
+        return sprintf(
+            /* translators: 1: invoice total, 2: order total, 3: currency code */
+            __('The Vorgio invoice total would be %1$s %3$s, but the order total is %2$s %3$s. No invoice was issued.', 'vorgio-for-woocommerce'),
+            number_format($invoiceCents / 100, 2, '.', ''),
+            number_format($orderCents / 100, 2, '.', ''),
+            (string) $order->get_currency(),
         );
     }
 

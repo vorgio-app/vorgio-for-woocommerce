@@ -84,6 +84,20 @@ final class OrderTaxRate
     }
 
     /**
+     * The total in cents the app computes for an invoice of these position
+     * amounts at this rate: the net sum plus its VAT, rounded once over the
+     * whole net like `Invoice::recomputeTotals()` does.
+     *
+     * @param  list<int>  $amountsCents  The positions' `amount_cents`.
+     */
+    public static function invoiceTotalCents(array $amountsCents, float $ratePercent): int
+    {
+        $netCents = array_sum($amountsCents);
+
+        return $netCents + (int) round($netCents * ($ratePercent / 100));
+    }
+
+    /**
      * The gateway setting "tax_rate" in percent, which the invoice carries
      * while WooCommerce taxes are off; 19 when the setting holds no percent
      * from 0 to 100 (the field's bounds are only enforced in the browser).

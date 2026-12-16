@@ -44,7 +44,7 @@
 - **Risks:** The `LineItemMapper` class docblock describes net subtotals. Update it to name the gross case.
 - **Walkthrough:** none
 
-### Step 3 — Refuse mixed-rate orders and check the total before calling Vorgio — ⬜ todo
+### Step 3 — Refuse mixed-rate orders and check the total before calling Vorgio — ✅ done
 
 - **Goal:** `CheckoutHandler::handle()` fails a mixed-rate order with a clear note before minting an operation id. After the build it compares the expected invoice total with `get_total()` (D3): it logs a rounding difference and fails anything larger, with no API call and no stored payload. The shared fixture `vorgio_test_checkout_order()` gets a consistent total.
 - **Files:** `src/Checkout/CheckoutHandler.php`, `src/Checkout/OrderTaxRate.php` (expected-total helper), `tests/Pest.php`, `tests/Unit/CheckoutHandlerTest.php`

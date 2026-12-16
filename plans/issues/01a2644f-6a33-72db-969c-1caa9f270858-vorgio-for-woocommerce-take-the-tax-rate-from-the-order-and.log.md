@@ -205,3 +205,76 @@ Goal: taxes off → `forOrder()` returns `fallback($settings)`; every amount (it
 ## Step 2 — approved (2026-12-16)
 
 snagio: ticked
+commit: deb04ee
+
+## Step 3 — started (2026-12-16)
+
+base_sha: deb04eee6c64be0920fc67d9cc75ca2e665e117e
+mode: fresh
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.log.md
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+
+## Step 3 — implemented (2026-12-16)
+
+base_sha: deb04eee6c64be0920fc67d9cc75ca2e665e117e
+
+### Changed
+- `src/Checkout/CheckoutHandler.php` — `handle()` refuses a mixed-rate order (`OrderTaxRate::forOrder() === null`) right after the token check, before `operationIdFor()`; after `PayloadBuilder::build()` and before `firstPayload()`/`storeFirstPayload()`/`META_CHECKOUT_STARTED_AT`/the API call it runs the new private `totalMismatch()` (D3): diff 0 passes silently, diff ≤ 1 cent per position logs `Logger::info` (order id, both totals in cents, rate) and passes, anything larger fails via `markFailed()` with a note naming both totals. Neither refusal schedules the `OrphanReconciler`. Class docblock names the refusals; settings read once and passed to the build.
+- `src/Checkout/OrderTaxRate.php` — new `invoiceTotalCents(list<int>, float)`: net sum + `(int) round(net * (rate / 100))`, the exact formula of `Invoice::recomputeTotals()` in vorgio-app.
+- `tests/Pest.php` — shared fixture `vorgio_test_checkout_order()` gets `total: 10.0` (untaxed Widget, 0 %, so consistent); global `beforeEach` unsets `vorgio_wc_test_tax_enabled` so a taxes-off test cannot leak into the next file.
+- `tests/Stubs/wc-classes.php` — `WC_OrderStub::set_total()` (not in the step's Files list; needed so tests that add an item between attempts keep a consistent total, conventions say extend the stub).
+- `tests/Unit/CheckoutHandlerTest.php` — the two existing tests that add a Gadget between attempts now `set_total(15.0)` (they test the replay amount guard, not the total check). New: dataset "issues an invoice whose total matches the order total" (19 %, 7 %, 0 %, taxed shipping, discount coupon, prices entered including tax, taxes off → fallback 19 % gross), each asserting rate, net cents and `|net + round(net×rate/100) − total| ≤ positions`; mixed order refused (note, no operation id, no payload/started-at in the saved meta, no request, nothing scheduled); retry after the cart is down to one rate goes through; total off by 2 cents refused before storing/sending, nothing scheduled; retry after the total matches goes through; 1-cent diff passes and logs ids/cents only (no PII); exact match logs nothing.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/GatewayTest.php tests/Unit/WebhookControllerTest.php tests/Unit/OrphanReconcilerTest.php → Tests:    134 passed (629 assertions)
+vendor/bin/pest tests/Unit/OrderTaxRateTest.php tests/Unit/PayloadBuilderTest.php tests/Unit/LineItemMapperTest.php → Tests:    54 passed (152 assertions)   (extra: Pest.php beforeEach changed)
+composer lint → {"about":"PHP CS Fixer 3.95.1 …","files":[],…}
+composer stan → [OK] No errors
+```
+tree: ac01c6eca93ccc7a389dc2c0f0e655231bd365e2
+
+### Self-critique
+- The total refusal runs after `operationIdFor()`, so a freshly minted operation id is saved by `markFailed()`. Considered computing the total before minting (amounts don't depend on ids), but D4 places it after the build; a saved id with nothing sent under it is harmless, and the retry reuses it (test "issues the invoice on a retry once the order total matches again").
+- The rounding log uses `Logger::info`, i.e. only with debug logging on. D3 says "logged"; an always-on `error` felt wrong for an expected rounding case. Reviewer may disagree.
+- The total note formats amounts with `number_format(…, 2, '.', '')` plus the currency code, not `wc_price()` (HTML) or locale decimals — plain and safe in an order note, but not localised.
+- Least sure: tolerance = number of positions in cents also counts the discount position; with taxes off a gross→net conversion per position can drift by up to 0.5 cent each plus VAT rounding, so n cents is the plan's bound but not a proven upper bound for every n.
+
+### Pressure-test questions for the reviewer
+1. Ordering in `handle()`: mixed refusal before `operationIdFor()`; total refusal before `firstPayload()`/`storeFirstPayload()`/`META_CHECKOUT_STARTED_AT`/`create()`; no `OrphanReconciler::schedule()` on either path — confirm against the diff.
+2. A retry of an order that earlier timed out (payload stored, orphan check scheduled) and is now refused for its total: the stored payload stays and the scheduled orphan check still runs — is that the intended outcome?
+3. `invoiceTotalCents()` matches `Invoice::recomputeTotals()` (`round($net * ($rate / 100))`) byte for byte?
+
+## Step 3 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: mixed-rate refusal sits after the token check and before `operationIdFor()`; total check (D3) sits after `PayloadBuilder::build()` and before `firstPayload()`/`storeFirstPayload()`/`META_CHECKOUT_STARTED_AT`/`create()`; neither path calls `OrphanReconciler::schedule()`; fixture total consistent · Verify (tree MATCH, re-run anyway, all fast): `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/GatewayTest.php tests/Unit/WebhookControllerTest.php tests/Unit/OrphanReconcilerTest.php` → 134 passed (629 assertions); `composer lint` → files [] · `composer stan` → [OK] No errors · conventions: Non-negotiables (refusal with clear translated note, integer cents, no PII in the log line — test pins it), Framework correctness (strict types, WC CRUD), Tests & hygiene (stub extended with `set_total()` rather than mocked; `tests/Stubs/wc-classes.php` is outside the Files list but is the stub extension the conventions ask for — accepted), Static analysis · self-critique: saved operation id on a total refusal is harmless and reused on retry (test "issues the invoice on a retry once the order total matches again" passes); `Logger::info` for rounding is acceptable (D3 only says "logged", rounding is expected); plain `number_format` amounts in the note are safe text, not HTML · walkthrough n/a (Walkthrough: none).
+
+### Answers to the pressure-test questions
+1. Confirmed from the diff of `src/Checkout/CheckoutHandler.php` `handle()`: client check → `OrderTaxRate::forOrder()===null` → `markFailed`+return (before `operationIdFor()`); `operationIdFor()` → `build()` → `totalMismatch()` → `markFailed`+return, all before `firstPayload()`, `storeFirstPayload()`, `update_meta_data(META_CHECKOUT_STARTED_AT)` and `create()`. `markFailed()` (l. 427) only sets the error meta, deletes STARTED_AT, sets status and logs — no schedule. Tests assert `vorgio_wc_test_scheduled === []` and empty SDK history on both refusals.
+2. Yes, intended: the earlier timed-out attempt may have created an invoice on the server; the order now stays `failed`, so the already scheduled orphan check is exactly what cancels that invoice, and the stored first payload stays available for a replay if the cart is later fixed. Refusing must not undo that safety net.
+3. Yes: `../vorgio-app/app/Models/Invoice.php:653` sums `(int) amount_cents`, `$taxCents = (int) round($netCents * ($taxRate / 100))`, total `net + tax`; `OrderTaxRate::invoiceTotalCents()` is the same expression. On the tolerance doubt: the n-cent bound is the plan's D3 choice and errs toward refusal (no wrong invoice), so it is not a defect here.
+
+## Step 3 — approved (2026-12-16)
+
+snagio: ticked

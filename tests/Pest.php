@@ -24,6 +24,7 @@ uses()->beforeEach(function () {
     $GLOBALS['vorgio_wc_test_notices'] = [];
     $GLOBALS['vorgio_wc_test_logs'] = [];
     $GLOBALS['vorgio_wc_test_scheduled'] = [];
+    unset($GLOBALS['vorgio_wc_test_tax_enabled']);
     WC_OrderStub::resetRegistry();
 })->in('Unit');
 
@@ -92,6 +93,8 @@ function vorgio_test_checkout_order(int $id, string $paymentMethod = Gateway::ID
         postcode: '10115',
         city: 'Berlin',
         lineItems: [new WC_OrderItemStub(name: 'Widget', quantity: 1, subtotal: 10.0, total: 10.0, id: 21)],
+        // Untaxed (0 %), so the invoice total is the net and equals the order total.
+        total: 10.0,
     );
 }
 
