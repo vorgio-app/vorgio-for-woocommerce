@@ -43,6 +43,14 @@ final class CheckoutHandler
      */
     public const META_CHECKOUT_PAYLOAD = '_vorgio_checkout_payload';
 
+    /**
+     * Unix time the current checkout request went out, set in the save
+     * before the call and deleted once the order is `on-hold` or `failed`.
+     * While it is fresh, a webhook for the order's not yet stored invoice
+     * asks Vorgio to deliver again ({@see \Vorgio\WooCommerce\Webhook\WebhookController}).
+     */
+    public const META_CHECKOUT_STARTED_AT = '_vorgio_checkout_started_at';
+
     /** Problem type of a known `Idempotency-Key` sent with a different body. */
     private const PROBLEM_IDEMPOTENCY_CONFLICT = 'https://vorgio.app/problems/idempotency-key-conflict';
 
@@ -86,7 +94,9 @@ final class CheckoutHandler
             $firstPayload = $payload;
             $this->storeFirstPayload($order, $operationId, $payload);
         }
-        // One save before the call: a new operation id and the first payload.
+        $order->update_meta_data(self::META_CHECKOUT_STARTED_AT, (string) time());
+        // One save before the call: a new operation id, the first payload and
+        // the in-flight marker.
         $order->save();
 
         $replayed = false;
@@ -160,6 +170,7 @@ final class CheckoutHandler
 
         $order->delete_meta_data(self::META_CHECKOUT_ERROR);
         $order->delete_meta_data(self::META_CHECKOUT_PAYLOAD);
+        $order->delete_meta_data(self::META_CHECKOUT_STARTED_AT);
 
         $note = $invoiceNumber !== ''
             ? sprintf(__('Vorgio invoice %s issued and queued for delivery.', 'vorgio-for-woocommerce'), $invoiceNumber)
@@ -319,6 +330,7 @@ final class CheckoutHandler
     private function markFailed(WC_Order $order, string $reason, ?\Throwable $exception = null): void
     {
         $order->update_meta_data(self::META_CHECKOUT_ERROR, $reason);
+        $order->delete_meta_data(self::META_CHECKOUT_STARTED_AT);
         $order->update_status('failed', sprintf(__('Vorgio checkout failed: %s', 'vorgio-for-woocommerce'), $reason));
         $order->save();
 

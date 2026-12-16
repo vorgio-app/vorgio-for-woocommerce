@@ -35,6 +35,14 @@ use WP_REST_Server;
  * A delivery is handled once: the ids of handled events are recorded on
  * the order, and an event id already recorded is acknowledged without
  * touching the order again, so a retried delivery changes nothing.
+ *
+ * An event changes an order only when it names the invoice stored on the
+ * order ({@see CheckoutHandler::META_INVOICE_ID}): `metadata.wc_order_id`
+ * also sits on an invoice a lost checkout attempt created, which the order
+ * never took over. Such an event adds one note and changes nothing else.
+ * While a checkout of the order is still waiting for its answer, an event
+ * for an order without a stored invoice id is answered with a 409, so
+ * Vorgio delivers it again once the answer stored the id.
  */
 final class WebhookController
 {
@@ -50,6 +58,16 @@ final class WebhookController
      * long before 20 newer ones.
      */
     private const HANDLED_EVENTS_KEPT = 20;
+
+    /**
+     * How long after {@see CheckoutHandler::META_CHECKOUT_STARTED_AT} a
+     * checkout counts as waiting for its answer. Far above the SDK's request
+     * timeout; a marker left behind by a crashed request expires after it.
+     */
+    private const CHECKOUT_IN_FLIGHT_SECONDS = 600;
+
+    /** The event types that change an order. */
+    private const HANDLED_TYPES = ['invoice.sent', 'invoice.paid'];
 
     public function register(): void
     {
@@ -98,16 +116,29 @@ final class WebhookController
             return new WP_Error('vorgio_webhook_invalid_signature', $e->getMessage(), ['status' => 400]);
         }
 
-        $this->dispatch($event, $settings);
+        $error = $this->dispatch($event, $settings);
+        if ($error instanceof WP_Error) {
+            return $error;
+        }
 
         return new WP_REST_Response(['received' => true, 'event_id' => $event->id], 200);
     }
 
     /**
      * @param  array<string, mixed>  $settings
+     * @return WP_Error|null an error when Vorgio should deliver the event again
      */
-    private function dispatch(WebhookEvent $event, array $settings): void
+    private function dispatch(WebhookEvent $event, array $settings): ?WP_Error
     {
+        if (! in_array($event->type, self::HANDLED_TYPES, true)) {
+            Logger::info('Webhook ignored: unhandled event type.', [
+                'event_id' => $event->id,
+                'event_type' => $event->type,
+            ]);
+
+            return null;
+        }
+
         $order = $this->resolveOrder($event);
         if (! $order instanceof WC_Order) {
             Logger::info('Webhook ignored: no matching WC order.', [
@@ -115,7 +146,7 @@ final class WebhookController
                 'event_type' => $event->type,
             ]);
 
-            return;
+            return null;
         }
 
         if ($this->wasHandled($order, $event)) {
@@ -125,7 +156,29 @@ final class WebhookController
                 'order_id' => $order->get_id(),
             ]);
 
-            return;
+            return null;
+        }
+
+        $storedInvoiceId = (string) $order->get_meta(CheckoutHandler::META_INVOICE_ID);
+        $eventInvoiceId = (string) ($this->invoiceData($event)['id'] ?? '');
+        if ($eventInvoiceId === '' || $eventInvoiceId !== $storedInvoiceId) {
+            if ($storedInvoiceId === '' && $this->checkoutInFlight($order)) {
+                Logger::info('Webhook deferred: the order\'s checkout is waiting for its answer.', [
+                    'event_id' => $event->id,
+                    'event_type' => $event->type,
+                    'order_id' => $order->get_id(),
+                ]);
+
+                return new WP_Error(
+                    'vorgio_webhook_checkout_in_flight',
+                    __('The checkout of this order is still waiting for its answer; please deliver the event again.', 'vorgio-for-woocommerce'),
+                    ['status' => 409],
+                );
+            }
+
+            $this->onForeignInvoice($order, $event);
+
+            return null;
         }
 
         $trigger = (string) ($settings['fulfilment_trigger'] ?? Gateway::TRIGGER_INVOICE_SENT);
@@ -139,13 +192,48 @@ final class WebhookController
             case 'invoice.paid':
                 $this->onInvoicePaid($order, $event, $statusAfterTrigger);
                 break;
-
-            default:
-                Logger::info('Webhook ignored: unhandled event type.', [
-                    'event_id' => $event->id,
-                    'event_type' => $event->type,
-                ]);
         }
+
+        return null;
+    }
+
+    /**
+     * Whether a checkout of `$order` sent its request and has not stored the
+     * answer yet: {@see CheckoutHandler} sets the marker before the call and
+     * removes it once the order is `on-hold` or `failed`.
+     */
+    private function checkoutInFlight(WC_Order $order): bool
+    {
+        $startedAt = (int) $order->get_meta(CheckoutHandler::META_CHECKOUT_STARTED_AT);
+
+        return $startedAt > 0 && time() - $startedAt < self::CHECKOUT_IN_FLIGHT_SECONDS;
+    }
+
+    /**
+     * An event for an invoice the order does not hold, e.g. one a lost
+     * checkout attempt created: one note, recorded as handled so a repeated
+     * delivery adds no second one, and nothing else. The orphan clean-up
+     * ({@see \Vorgio\WooCommerce\Checkout\OrphanReconciler}) deals with the
+     * invoice.
+     */
+    private function onForeignInvoice(WC_Order $order, WebhookEvent $event): void
+    {
+        $this->recordHandled($order, $event);
+
+        $invoiceNumber = $this->invoiceNumber($event);
+        $order->add_order_note(sprintf(
+            /* translators: 1: webhook event type, e.g. invoice.sent; 2: Vorgio invoice number */
+            __('Vorgio sent %1$s for invoice %2$s, which is not this order\'s invoice; the order was left unchanged.', 'vorgio-for-woocommerce'),
+            $event->type,
+            $invoiceNumber !== '' ? $invoiceNumber : (string) ($this->invoiceData($event)['id'] ?? ''),
+        ));
+        $order->save();
+
+        Logger::info('Webhook ignored: the invoice is not the order\'s own.', [
+            'event_id' => $event->id,
+            'event_type' => $event->type,
+            'order_id' => $order->get_id(),
+        ]);
     }
 
     private function onInvoiceSent(

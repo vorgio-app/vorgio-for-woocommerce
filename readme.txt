@@ -56,6 +56,7 @@ The order is held with status `failed` and a structured note describing the erro
 * Fix: a Vorgio order now stays unpaid and on-hold after checkout. Earlier versions let WooCommerce mark it paid ("Payment complete") at once, which moved it to processing before the invoice was sent or paid.
 * Fix: checkouts are accepted by the Vorgio API again. Each invoice position now carries the id, date and description the API requires, and its amount is the line total, so a line with quantity 2 is invoiced twice. A retried checkout sends the same positions, so it never creates a second invoice.
 * Fix: a webhook delivered twice changes the order only once (no second note or status change).
+* Fix: an `invoice.sent` or `invoice.paid` webhook changes an order only when it names the invoice stored on that order. One for another invoice, such as one a lost checkout attempt created, adds an order note and changes nothing else; one that arrives while the order's checkout still waits for its answer is delivered again by Vorgio a minute later. If the clean-up cancels an invoice while a retry of the order takes it over, an order note asks to check the order.
 * Fix: the release build no longer renames WordPress's `get_bloginfo()` and Action Scheduler's functions, so `{site_name}` in the email templates is filled in again.
 * Fix: a stored base URL of `https://app.vorgio.example` from an earlier version is treated as empty and falls back to `https://vorgio.app`.
 

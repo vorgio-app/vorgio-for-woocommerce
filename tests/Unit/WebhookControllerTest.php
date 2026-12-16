@@ -468,3 +468,149 @@ it('handles events without an id every time, without recording them', function (
     expect($order->get_notes())->toHaveCount(2)
         ->and($order->get_meta(WebhookController::META_HANDLED_EVENTS))->toBe('');
 });
+
+const VORGIO_TEST_FOREIGN_NOTE = 'Vorgio sent %s for invoice %s, which is not this order\'s invoice; the order was left unchanged.';
+
+/**
+ * An order whose checkout stored no invoice id, e.g. after a lost answer.
+ */
+function vorgio_test_order_without_invoice(int $id, string $status = 'failed'): WC_OrderStub
+{
+    $order = new WC_OrderStub(id: $id);
+    $order->set_payment_method(Gateway::ID);
+    $order->update_status($status);
+
+    return $order;
+}
+
+it('leaves an order without an invoice id unchanged on invoice.sent and notes it once', function () {
+    $order = vorgio_test_order_without_invoice(330);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 330, 'inv_lost_330', '2026-0330');
+    $controller = new WebhookController();
+    $first = $controller->handle(vorgio_test_webhook_request($payload));
+    $repeat = $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($first->get_status())->toBe(200)
+        ->and($repeat->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('')
+        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.sent', '2026-0330')]])
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.sent']);
+});
+
+it('changes nothing on invoice.paid naming another invoice than the order holds', function () {
+    $order = vorgio_test_make_order(331);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.paid', 331, 'inv_other_331', '2026-9331')),
+    );
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('inv_331')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('')
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.paid', '2026-9331')]]);
+});
+
+it('asks for redelivery while the order\'s checkout waits for its answer, then applies the event', function () {
+    $order = vorgio_test_order_without_invoice(332, 'pending');
+    $order->update_meta_data(CheckoutHandler::META_CHECKOUT_STARTED_AT, (string) time());
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $payload = vorgio_test_event_payload('invoice.sent', 332, 'inv_332', '2026-0332');
+    $controller = new WebhookController();
+    $deferred = $controller->handle(vorgio_test_webhook_request($payload));
+
+    $notesWhileDeferred = $order->get_notes();
+    $savesWhileDeferred = count($order->get_saved_meta());
+
+    // The checkout's answer arrives and is stored.
+    $order->update_meta_data(CheckoutHandler::META_INVOICE_ID, 'inv_332');
+    $order->delete_meta_data(CheckoutHandler::META_CHECKOUT_STARTED_AT);
+    $order->update_status('on-hold');
+
+    $redelivered = $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($deferred)->toBeInstanceOf(WP_Error::class)
+        ->and($deferred->get_error_code())->toBe('vorgio_webhook_checkout_in_flight')
+        ->and($deferred->get_error_data())->toBe(['status' => 409])
+        ->and($notesWhileDeferred)->toBe([])
+        ->and($savesWhileDeferred)->toBe(0)
+        ->and($redelivered->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('processing')
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.sent']);
+});
+
+it('treats an in-flight mark older than ten minutes as a lost checkout', function () {
+    $order = vorgio_test_order_without_invoice(333);
+    $order->update_meta_data(CheckoutHandler::META_CHECKOUT_STARTED_AT, (string) (time() - 601));
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 333, 'inv_lost_333', '2026-0333')),
+    );
+
+    expect($response)->toBeInstanceOf(WP_REST_Response::class)
+        ->and($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.sent', '2026-0333')]]);
+});
+
+it('notes an event for another invoice even while a checkout of an order holding an invoice is in flight', function () {
+    $order = vorgio_test_make_order(334);
+    $order->update_meta_data(CheckoutHandler::META_CHECKOUT_STARTED_AT, (string) time());
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 334, 'inv_other_334', '2026-9334')),
+    );
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.sent', '2026-9334')]]);
+});
+
+it('ignores an unhandled event type for an order without notes', function () {
+    $order = vorgio_test_order_without_invoice(335);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    $response = (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_event_payload('invoice.cancelled', 335, 'inv_lost_335', '2026-0335')),
+    );
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_notes())->toBe([])
+        ->and($order->get_saved_meta())->toBe([]);
+});

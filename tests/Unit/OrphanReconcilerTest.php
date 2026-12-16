@@ -303,3 +303,31 @@ it('skips an invoice it cancelled before and cancels the newer one under its own
             'Vorgio invoice 2026-0050 was cancelled: a checkout attempt of this order created it, but its answer was lost and the order failed.',
         );
 });
+
+it('asks the merchant to check the order when a retry took the invoice over during the cancel', function () {
+    $order = vorgio_test_orphan_order(710);
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_invoice_list([vorgio_test_listed_invoice(710)]),
+        static function (RequestInterface $request) use ($order): Response {
+            // A checkout retry replays the first attempt and takes the invoice over.
+            $order->update_meta_data(CheckoutHandler::META_INVOICE_ID, VORGIO_TEST_ORPHAN_ID);
+            $order->delete_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+            $order->update_status('on-hold');
+
+            return vorgio_test_storno_created();
+        },
+    ]);
+
+    (new OrphanReconciler())->run(710);
+
+    expect($history)->toHaveCount(2)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe(VORGIO_TEST_ORPHAN_ID)
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe(VORGIO_TEST_ORPHAN_OPERATION_ID)
+        ->and(vorgio_test_note_texts($order))->toBe([
+            'Please check this order: Vorgio invoice 2026-0042 was cancelled by the clean-up of a failed checkout attempt '
+            .'while a retry of this order took it over. The order now refers to a cancelled invoice.',
+        ])
+        ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())][CheckoutHandler::META_INVOICE_ID] ?? null)
+        ->toBe(VORGIO_TEST_ORPHAN_ID);
+});

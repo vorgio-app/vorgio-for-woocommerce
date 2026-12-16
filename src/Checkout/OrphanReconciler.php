@@ -167,6 +167,23 @@ final class OrphanReconciler
                 return;
             }
 
+            // A retry of the checkout may have taken the invoice over while
+            // it was being cancelled: the order now holds a cancelled
+            // invoice, which only the merchant can sort out.
+            $current = wc_get_order($orderId);
+            if ($current instanceof WC_Order
+                && (string) $current->get_meta(CheckoutHandler::META_INVOICE_ID) === $invoice['id']) {
+                $current->add_order_note(sprintf(
+                    /* translators: %s: Vorgio invoice number */
+                    __('Please check this order: Vorgio invoice %s was cancelled by the clean-up of a failed checkout attempt while a retry of this order took it over. The order now refers to a cancelled invoice.', 'vorgio-for-woocommerce'),
+                    $invoice['number'],
+                ));
+                $current->save();
+                Logger::error('Orphan invoice cancelled while the order took it over.', ['order_id' => $orderId, 'invoice_id' => $invoice['id']]);
+
+                return;
+            }
+
             $this->rememberCancelled($order, $invoice['id']);
             $order->add_order_note(sprintf(
                 /* translators: %s: Vorgio invoice number */

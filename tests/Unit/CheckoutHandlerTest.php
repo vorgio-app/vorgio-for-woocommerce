@@ -720,3 +720,42 @@ it('schedules the orphan check of a second order while the first one is pending'
 
     expect(array_column($GLOBALS['vorgio_wc_test_scheduled'], 'args'))->toBe([[565], [566]]);
 });
+
+it('marks the checkout in flight in the save before the call and clears the mark after success', function () {
+    $order = vorgio_test_checkout_order(560);
+    $markedBeforeRequest = null;
+    $before = time();
+
+    vorgio_test_mock_sdk([
+        function () use ($order, &$markedBeforeRequest): Response {
+            $saved = $order->get_saved_meta();
+            $markedBeforeRequest = $saved[array_key_last($saved)][CheckoutHandler::META_CHECKOUT_STARTED_AT] ?? null;
+
+            return vorgio_test_checkout_created();
+        },
+    ]);
+
+    (new CheckoutHandler())->handle($order);
+
+    expect((int) $markedBeforeRequest)->toBeGreaterThanOrEqual($before)->toBeLessThanOrEqual(time())
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_STARTED_AT))->toBe('')
+        ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())])
+        ->not->toHaveKey(CheckoutHandler::META_CHECKOUT_STARTED_AT);
+});
+
+it('clears the in-flight mark when the checkout fails', function (array $answers) {
+    vorgio_test_mock_sdk($answers);
+
+    $order = vorgio_test_checkout_order(561);
+
+    expect((new CheckoutHandler())->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_STARTED_AT))->toBe('')
+        ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())])
+        ->not->toHaveKey(CheckoutHandler::META_CHECKOUT_STARTED_AT);
+})->with([
+    'transport error' => fn () => vorgio_test_timed_out_attempt(),
+    '422 validation error' => fn () => [vorgio_test_problem(422, 'Validation failed', 'The client.email field is required.')],
+    'answer without an invoice id' => fn () => [new Response(201, ['Content-Type' => 'application/json'], json_encode(['data' => ['invoice' => []]], JSON_THROW_ON_ERROR))],
+]);

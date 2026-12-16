@@ -136,3 +136,34 @@
 - **Review hardest:** the action must never cancel the invoice of an order that recovered in the meantime (re-check status and meta at run time), and never an invoice another order owns (`wc_order_id` plus `source`). Clearing the operation id after a cancel must not open a double-invoice path for an order that is retried while the action runs.
 - **Risks:** Action Scheduler is part of WooCommerce. The SDK may lack a `cancel` / list-with-query helper; use the client's request method if so, scoped like other SDK calls. A cancelled invoice still sends the customer a Stornorechnung.
 - **Walkthrough:** short (classic checkout)
+
+### Step 6 — Plugin: webhooks touch only an order's own invoice; flag a takeover that raced the cancel — ✅ done
+
+- **Goal:** the two plugin leftovers (latest `Decision`).
+  - `WebhookController::resolveOrder()` (or its caller) accepts an order found via `metadata.wc_order_id` only when the order's `_vorgio_invoice_id` equals the event's invoice id.
+  - No stored id, or a different one: add one order note ("Vorgio sent <event> for invoice <number>, which is not this order's invoice; the order was left unchanged"), record the event id as handled (so a redelivery adds no second note), and answer 200.
+  - The invoice-id meta fallback is unchanged.
+  - `OrphanReconciler`: after a successful cancel, re-read the order. If it now holds the cancelled invoice's id, add an order note asking the merchant to check the order (its invoice was cancelled by the clean-up while a retry took it over); never cancel or change anything else.
+  - Tests, failing first:
+    - `invoice.sent` for an order without an invoice id leaves status and meta unchanged and adds the note once (two deliveries);
+    - `invoice.paid` naming a different invoice changes nothing;
+    - the matching invoice still works as before;
+    - the reconciler race note appears when the order took over the invoice during the cancel.
+  - `readme.txt` Unreleased gets one line.
+- **Files:** `src/Webhook/WebhookController.php`, `src/Checkout/OrphanReconciler.php`, `tests/Unit/WebhookControllerTest.php`, `tests/Unit/OrphanReconcilerTest.php`, `readme.txt`
+- **Verify:** `vendor/bin/pest tests/Unit/WebhookControllerTest.php && vendor/bin/pest tests/Unit/OrphanReconcilerTest.php && vendor/bin/pest tests/Unit/CheckoutHandlerTest.php && composer stan && composer lint`: green.
+- **Review hardest:** the normal path. A checkout that got its answer stores the invoice id before Vorgio's `invoice.sent` can arrive? Check the order of `CheckoutHandler` saving the meta against the webhook's timing. If the webhook can win the race, a fresh order's own `invoice.sent` would be ignored: say what then happens (the later `invoice.paid` must still work).
+- **Risks:** an order from before this release that has no invoice id but got webhooks before; it is now left alone.
+- **Walkthrough:** none (webhooks cannot reach the local http shop)
+
+### Step 7 — App docs: the Shop-Checkout preset by its real name; a complete ability table — ⬜ todo
+
+- **Goal:** the docs leftover, in `../vorgio-app` on branch `issue/01a27ad0-d703-732c-b781-28952d6e0689`.
+  - Every "Payment-provider integration" / German equivalent preset reference in `prezet/` (EN + DE pages and `SUMMARY*.md`) names the preset as the token page shows it ("Shop checkout (one-shot)" / "Shop-Checkout (einmalig)") and its real abilities. Formal "Sie" in German.
+  - Page and section titles that name the integration (not the preset) stay.
+  - `README.md` "Public REST API" table lists every `/api/v1` route with its ability, read from `php artisan route:list --path=api/v1`, including `/checkouts` and `/invoices/{id}/cancel` (`invoices:write` or `invoices:cancel`).
+- **Files:** `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/{01-overview,02-getting-started,08-error-reference,10-woocommerce,12-going-live}.md`, `../vorgio-app/prezet/SUMMARY.md`, `../vorgio-app/prezet/SUMMARY.de.md`, `../vorgio-app/README.md` (a docs-only rename over 13 files; one Verify proves it)
+- **Verify:** docs-only step; `cd ../vorgio-app && grep -rn "Payment-provider integration" prezet README.md` finds no preset reference, and `php artisan test tests/Feature/LocaleParityTest.php` stays green.
+- **Review hardest:** no sentence now claims an ability the preset lacks, or the other way round (compare with `ApiTokens::presets()`); the README table against the route list.
+- **Risks:** none.
+- **Walkthrough:** none

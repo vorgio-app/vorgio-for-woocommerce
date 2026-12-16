@@ -522,3 +522,101 @@ Setup: a temporary mu-plugin in the shop volume (hooks `vorgio_wc_sdk_client`, d
 ## Full suite (2026-12-16)
 
 - **Result:** GREEN — reported by the user (composer test)
+
+## Decision (2026-12-16)
+
+**Reopened (user, 2026-12-16): fix the three leftovers that came up after the triage.** The user's triage answer was "fix everything"; the one-triage rule must not turn later findings into follow-up issues against that answer. Defaults the user accepted:
+- Webhook: an `invoice.*` event changes an order only when it names the order's own stored invoice id. An event for an order with no stored invoice id, or with a different one, adds an order note and changes nothing else; the orphan reconciler deals with the invoice.
+- Race: after the cancel, the reconciler reads the order again; if a retry took the cancelled invoice over meanwhile, it adds a note asking the merchant to check, instead of leaving it silent.
+- App docs: the preset is "Shop checkout (one-shot)" / "Shop-Checkout (einmalig)" everywhere in prezet (EN + DE, SUMMARY files included), and the app README's ability table lists every `/api/v1` route the router has.
+
+## Step 6 — started (2026-12-16)
+
+base_sha: b9634db04cfa096f0b4d5167c5edf702586bb3f0
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+
+## Decision (2026-12-16)
+
+**Step 6 webhook rule (user, 2026-12-16): B — ask for redelivery while a checkout is in flight.** `CheckoutHandler` writes a timestamp meta (e.g. `_vorgio_checkout_started_at`) in the save before the API call and deletes it when the handler ends, on success and on failure. A webhook for an order with no stored invoice id and a marker younger than 10 minutes answers 409: no note, not recorded as handled, so Vorgio redelivers (~60 s) once the id is stored. No stored id and no fresh marker (a real orphan), or a different stored id → one order note, recorded as handled, 200. `src/Checkout/CheckoutHandler.php` and `tests/Unit/CheckoutHandlerTest.php` join the step's files. Tests add: the in-flight 409 leaves no note and no handled id; a stale marker (> 10 min) falls through to the note.
+
+## Step 6 — implemented (2026-12-16)
+
+base_sha: b9634db04cfa096f0b4d5167c5edf702586bb3f0
+mode: resume (the earlier session recorded `started` and the Decision B, no code yet)
+
+Scope follows the latest `Decision` (B): `CheckoutHandler` and its test joined the step's files.
+
+### Changed
+- `src/Checkout/CheckoutHandler.php` — new `META_CHECKOUT_STARTED_AT` (`_vorgio_checkout_started_at`, unix time), written in the one save before the API call; deleted in the success save and in `markFailed()` (every failure path after the call goes through it).
+- `src/Webhook/WebhookController.php` — `invoice.sent` / `invoice.paid` change an order only when the event's invoice id equals the order's `_vorgio_invoice_id`. Otherwise: no stored id + marker younger than 600 s → `WP_Error` 409 `vorgio_webhook_checkout_in_flight` (no note, no handled id, no save) so Vorgio redelivers (backoff 60 s); else one note "Vorgio sent <type> for invoice <number>, which is not this order's invoice; the order was left unchanged.", event id recorded, 200. Unhandled types are now filtered before the order lookup (no note for e.g. `invoice.cancelled`). `dispatch()` returns `?WP_Error`. Invoice-id meta fallback in `resolveOrder()` unchanged (it matches by construction).
+- `src/Checkout/OrphanReconciler.php` — after a successful cancel, re-reads the order; if it now holds the cancelled invoice's id, adds a "Please check this order: … cancelled … while a retry of this order took it over …" note on the fresh order, saves, logs ids, and returns: no cancelled-id record, no normal cancel note, no clearing of payload/operation id on the stale object.
+- `tests/Unit/WebhookControllerTest.php` — 6 tests: no-invoice-id order + `invoice.sent` twice → unchanged, one note, one handled id; `invoice.paid` for another invoice → unchanged; in-flight 409 then redelivery after the id is stored applies the event (`processing`); stale marker (now − 601) → note; foreign invoice on an order holding an id while a marker is fresh → note, not 409; unhandled type → no note, no save.
+- `tests/Unit/OrphanReconcilerTest.php` — race test: the cancel's mock takes the invoice over; asserts the one race note, status/meta of the recovered order kept (operation id stays).
+- `tests/Unit/CheckoutHandlerTest.php` — marker present in the pre-call save and gone after success; gone after failure (transport error, 422, answer without invoice id).
+- `readme.txt` — one Unreleased line.
+
+All 10 new tests fail against the base code (`git stash push src/`): 10 failed, 82 passed.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/WebhookControllerTest.php → Tests:    26 passed (92 assertions)
+vendor/bin/pest tests/Unit/OrphanReconcilerTest.php → Tests:    20 passed (107 assertions)
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php → Tests:    46 passed (224 assertions)
+composer format → "files":[] (nothing to fix)
+composer lint → "files":[]
+composer stan → [OK] No errors
+```
+UI walkthrough: none (step says none; webhooks cannot reach the local http shop)
+tree: 527d9c860f27b6222c85da72e0834847582d4e3b
+
+### Self-critique
+- Review-hardest (normal path): the app emits `invoice.sent` while handling `POST /v1/checkouts`, so it can reach the shop before `CheckoutHandler` saves the invoice id. Before Decision B that event would have been noted as foreign and recorded as handled, so a fresh order would miss its `invoice.sent` status change. Now the marker (saved before the call) makes it a 409; Vorgio redelivers after 60 s, by then the success save has stored the id and removed the marker, and the event applies normally (test "asks for redelivery … then applies the event"). `invoice.paid` comes much later and finds the id stored.
+- The 600 s window: a crashed PHP request (fatal, not a `VorgioException`) leaves the marker; webhooks for that order are deferred for at most 10 minutes (Vorgio's retries 60 s, 300 s, 1800 s reach past it), then fall through to the note. Considered deleting the marker in a `finally`, rejected: a fatal skips `finally` too, and the expiry covers it.
+- An event without an invoice id is treated as foreign (never as a match of two empty strings); its note then shows an empty number. Vorgio always sends `data.invoice.id`, so this is theoretical.
+- Moving the unhandled-type check before `resolveOrder()` changes only the log line order for those events; no order is touched either way.
+- Least sure: the race check compares only the invoice id. If the retry took over a *different* invoice during the cancel, the run continues as before and clears payload/operation id on an order that recovered (pre-existing behaviour of Step 5, unchanged here).
+- Risk from the plan stands: an order from before this release that never stored an invoice id now gets a note instead of status changes.
+
+### Pressure-test questions for the reviewer
+1. Is every exit of `CheckoutHandler::handle()` after the pre-call save clearing the marker (success save, `markFailed()` on API error, transport error, missing invoice id)?
+2. Does any path still let `invoice.sent` / `invoice.paid` change an order whose stored invoice id differs from the event's (check the `resolveOrder()` fallback and `wasHandled()` order)?
+3. In the reconciler race path, is anything written through the stale `$order` after the fresh re-read?
+4. Does Vorgio's `DispatchWebhook` really redeliver on a 409 (`! $response->successful()` → `release(backoff)`, first 60 s), and does the redelivery keep the same event id?
+
+## Step 6 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `src/Webhook/WebhookController.php:179` — an `invoice.sent` of a timed-out attempt that arrives after the order failed (marker already deleted by `markFailed()`) but before the customer's retry replays and takes that invoice over is noted as foreign and recorded as handled; after the takeover the order never gets its `invoice.sent` transition (with trigger `invoice_sent` it stays `on-hold` until `invoice.paid`, which still works), and the earlier note ("not this order's invoice") is then misleading. Options: (a) accept, `invoice.paid` covers it; (b) on a replay takeover `CheckoutHandler` applies the sent trigger itself (the replayed invoice was already sent); (c) record foreign events by invoice id so a takeover can re-apply them — why not now: decision (Decision B chose "no stored id, no fresh marker → note, handled")
+
+### Checked
+goal and Decision B (marker in pre-call save, cleared on success and in `markFailed()`; 409 without note/handled id/save while fresh; stale or different id → one note, handled, 200; fallback in `resolveOrder()` unchanged; reconciler race note) · tree MATCH, fast Verify re-run: `vendor/bin/pest tests/Unit/WebhookControllerTest.php tests/Unit/OrphanReconcilerTest.php tests/Unit/CheckoutHandlerTest.php` → 92 passed (423 assertions) · `composer stan` → [OK] No errors · `composer lint` → "files":[] · conventions: Non-negotiables (idempotent webhooks, ids-only logs, strings via `__()`), Framework correctness, Tests & hygiene, Static analysis · plan's test list covered (no-id `invoice.sent` twice → one note; `invoice.paid` other invoice → unchanged; matching invoice: existing tests + redelivery test; reconciler race) plus Decision B's 409 and stale-marker tests · self-critique claims verified · review-hardest answered (below) · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Yes. After the pre-call save (`CheckoutHandler.php:97-100`) every exit is the success path (`delete_meta_data(META_CHECKOUT_STARTED_AT)` at :173, saved at :181) or `markFailed()` (:333), which every failure goes through: `failOnApiError()` → `markFailed()`, the `VorgioException` catch, and the missing-invoice-id branch. Tested by the dataset in `CheckoutHandlerTest` (transport error, 422, no invoice id). Only a PHP fatal leaves it, covered by the 600 s expiry.
+2. No. `dispatch()` filters type, resolves the order, checks `wasHandled()`, then requires `eventInvoiceId !== ''` and equal to the stored id before `onInvoiceSent`/`onInvoicePaid`. The meta fallback finds an order by that very id, so it always matches. `wasHandled()` before the comparison only short-circuits ids already applied or already noted; it never applies anything (see the carry forward for the consequence of recording a foreign event).
+3. No. After `$current = wc_get_order($orderId)` the race branch writes only through `$current` (note, save) and returns before `rememberCancelled($order, …)`, the cancel note and the payload/operation-id clearing; the test asserts the operation id stays and the last save holds the invoice id.
+4. Yes. `../vorgio-app/app/Jobs/DispatchWebhook.php`: a non-2xx sets the delivery `failed` and `release($this->backoff()[$this->attempts() - 1])` → 60 s first, then 300, 1800 …; `$tries = 7`, `failed()` disables the endpoint only after 7 tries, unreachable within the 600 s window (60 + 300 s, then the 1800 s retry gets the note and 200). The payload, with `id => 'evt_'.Str::ulid()` built once in `BroadcastInvoiceSentWebhook`, is stored in the job, so redeliveries carry the same event id.
+Review hardest: `CreateCheckout.php:196` dispatches `InvoiceSent` inside the API request, so its webhook can reach the shop before the success save. The marker is saved before the call, so that event gets a 409 and is redelivered after ~60 s, when the id is stored and the marker gone; it then applies normally (test "asks for redelivery … then applies the event" → `processing`). `invoice.paid` comes later and finds the id stored.
+
+## Step 6 — approved (2026-12-16)
+
+snagio: ticked
