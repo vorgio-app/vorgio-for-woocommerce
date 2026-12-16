@@ -35,7 +35,7 @@
 - **Risks:** Existing `PayloadBuilderTest` cases assert `tax_rate` 19 from settings; they change to order-driven expectations. `CheckoutHandler::amounts()` compares `tax_rate`, so an order mid-flight at upgrade won't replay a first payload built with the old rate. It fails safely to the reconciler.
 - **Walkthrough:** none
 
-### Step 2 — Read taxes-off prices as gross at the fallback rate — ⬜ todo
+### Step 2 — Read taxes-off prices as gross at the fallback rate — ✅ done
 
 - **Goal:** With `wc_tax_enabled()` false, `OrderTaxRate` returns the setting's rate (default 19). `LineItemMapper` converts items, shipping, fees, discount and the `wc-order` fallback position from gross to net at that rate. `PayloadBuilder` passes the rate through, and taxes-on orders are unchanged.
 - **Files:** `src/Checkout/OrderTaxRate.php`, `src/Checkout/LineItemMapper.php`, `src/Checkout/PayloadBuilder.php`, `tests/Unit/LineItemMapperTest.php`, `tests/Unit/PayloadBuilderTest.php`
@@ -97,3 +97,4 @@
 | shipping method choice, billing country / postcode | totals and taxes recalculated | untouched — to verify |
 | "Place order" | order placed, invoice issued, redirect to thank-you | untouched — to verify |
 | error notice on refused order | "We could not issue your invoice…" | untouched — to verify |
+- **Also:** design · S · `src/Gateway.php:134` — the reworded "Fallback tax rate (%)" description should also say that an empty or out-of-range value means 19 % (`OrderTaxRate::fallback()`, Step 2); before Step 2 an empty field cast to 0 %

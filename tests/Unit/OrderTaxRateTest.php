@@ -14,6 +14,10 @@ const VORGIO_TEST_RATE_19 = 1;
 const VORGIO_TEST_RATE_7 = 2;
 const VORGIO_TEST_RATE_CITY = 3;
 
+afterEach(function () {
+    unset($GLOBALS['vorgio_wc_test_tax_enabled']);
+});
+
 /**
  * An order taxed with the standard (19 %) and reduced (7 %) German rates,
  * each recorded on a tax item as WooCommerce stores it.
@@ -42,7 +46,7 @@ it('takes the rate of an order taxed at 19 %', function () {
         new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.9'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']]),
     ]);
 
-    expect(OrderTaxRate::forOrder($order))->toBe(19.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(19.0);
 });
 
 it('takes the rate of an order taxed at 7 %', function () {
@@ -51,7 +55,7 @@ it('takes the rate of an order taxed at 7 %', function () {
         new WC_OrderItemStub(subtotal: 5.0, total: 5.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '0.35'], 'subtotal' => [VORGIO_TEST_RATE_7 => '0.35']]),
     ]);
 
-    expect(OrderTaxRate::forOrder($order))->toBe(7.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(7.0);
 });
 
 it('returns 0 for an order without any tax lines', function () {
@@ -61,7 +65,7 @@ it('returns 0 for an order without any tax lines', function () {
         shippingItems: [new WC_ShippingItemStub(name: 'Flat rate', total: 4.99)],
     );
 
-    expect(OrderTaxRate::forOrder($order))->toBe(0.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(0.0);
 });
 
 it('counts taxed shipping and taxed fees at their own rate', function () {
@@ -71,7 +75,7 @@ it('counts taxed shipping and taxed fees at their own rate', function () {
         [new WC_FeeItemStub(name: 'Gift wrap', total: 2.5, taxes: ['total' => [VORGIO_TEST_RATE_19 => '0.475']])],
     );
 
-    expect(OrderTaxRate::forOrder($order))->toBe(19.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(19.0);
 });
 
 it('reads products by their pre-discount taxes, so a 100 % coupon keeps the rate', function () {
@@ -81,7 +85,7 @@ it('reads products by their pre-discount taxes, so a 100 % coupon keeps the rate
         new WC_OrderItemStub(subtotal: 20.0, total: 0.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '0'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]),
     ]);
 
-    expect(OrderTaxRate::forOrder($order))->toBe(7.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(7.0);
 });
 
 it('takes the rate of an order whose prices were entered including tax', function () {
@@ -91,7 +95,7 @@ it('takes the rate of an order whose prices were entered including tax', functio
         new WC_OrderItemStub(subtotal: 8.4034, total: 8.4034, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.5966'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.5966']]),
     ]);
 
-    expect(OrderTaxRate::forOrder($order))->toBe(19.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(19.0);
 });
 
 it('ignores lines whose amount is zero', function () {
@@ -103,7 +107,7 @@ it('ignores lines whose amount is zero', function () {
         [new WC_ShippingItemStub(name: 'Free shipping', total: 0.0)],
     );
 
-    expect(OrderTaxRate::forOrder($order))->toBe(19.0);
+    expect(OrderTaxRate::forOrder($order, []))->toBe(19.0);
 });
 
 it('finds no single rate for an order taxed at 7 % and 19 %', function () {
@@ -112,7 +116,7 @@ it('finds no single rate for an order taxed at 7 % and 19 %', function () {
         new WC_OrderItemStub(subtotal: 20.0, total: 20.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '1.4'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]),
     ]);
 
-    expect(OrderTaxRate::forOrder($order))->toBeNull();
+    expect(OrderTaxRate::forOrder($order, []))->toBeNull();
 });
 
 it('finds no single rate for a 19 % item with untaxed shipping', function () {
@@ -121,7 +125,7 @@ it('finds no single rate for a 19 % item with untaxed shipping', function () {
         [new WC_ShippingItemStub(name: 'Flat rate', total: 4.99)],
     );
 
-    expect(OrderTaxRate::forOrder($order))->toBeNull();
+    expect(OrderTaxRate::forOrder($order, []))->toBeNull();
 });
 
 it('finds no single rate for a line taxed with two rate ids', function () {
@@ -132,7 +136,7 @@ it('finds no single rate for a line taxed with two rate ids', function () {
         ]),
     ]);
 
-    expect(OrderTaxRate::forOrder($order))->toBeNull();
+    expect(OrderTaxRate::forOrder($order, []))->toBeNull();
 });
 
 it('finds no single rate when the order records no percent for a line\'s rate', function () {
@@ -143,5 +147,35 @@ it('finds no single rate when the order records no percent for a line\'s rate', 
         taxItems: [new WC_TaxItemStub(rateId: VORGIO_TEST_RATE_19, ratePercent: null)],
     );
 
-    expect(OrderTaxRate::forOrder($order))->toBeNull();
+    expect(OrderTaxRate::forOrder($order, []))->toBeNull();
 });
+
+it('takes the configured rate while WooCommerce taxes are off, whatever the order records', function () {
+    $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
+    $order = vorgio_test_rate_order([
+        new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.9'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']]),
+        new WC_OrderItemStub(subtotal: 20.0, total: 20.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '1.4'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]),
+    ]);
+
+    expect(OrderTaxRate::forOrder($order, ['tax_rate' => '7']))->toBe(7.0)
+        ->and(OrderTaxRate::forOrder($order, ['tax_rate' => '0']))->toBe(0.0);
+});
+
+it('never reads the setting while WooCommerce taxes are on', function () {
+    $order = new WC_OrderStub(id: 303, lineItems: [new WC_OrderItemStub(subtotal: 10.0, total: 10.0)]);
+
+    expect(OrderTaxRate::forOrder($order, ['tax_rate' => '19']))->toBe(0.0);
+});
+
+it('falls back to 19 % when the setting holds no percent from 0 to 100', function (array $settings, float $expected) {
+    expect(OrderTaxRate::fallback($settings))->toBe($expected);
+})->with([
+    'not set' => [[], 19.0],
+    'empty' => [['tax_rate' => ''], 19.0],
+    'not a number' => [['tax_rate' => 'abc'], 19.0],
+    'negative' => [['tax_rate' => '-100'], 19.0],
+    'over 100' => [['tax_rate' => '150'], 19.0],
+    'full 100' => [['tax_rate' => '100'], 100.0],
+    'decimal' => [['tax_rate' => '7.7'], 7.7],
+    'zero' => [['tax_rate' => '0'], 0.0],
+]);

@@ -131,3 +131,77 @@ Goal met: `OrderTaxRate::forOrder()` returns one rate / 0.0 / null; `PayloadBuil
 ## Step 1 — approved (2026-12-16)
 
 snagio: ticked
+commit: 80bdfc4
+
+## Step 2 — started (2026-12-16)
+
+base_sha: 80bdfc45a90547c3d67e810890b7297679dbeed3
+mode: fresh
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.log.md
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+
+## Step 2 — implemented (2026-12-16)
+
+base_sha: 80bdfc4
+
+### Changed
+- `src/Checkout/OrderTaxRate.php` — `forOrder()` now takes the gateway settings and returns the fallback rate while `wc_tax_enabled()` is false; new public `fallback(array $settings)`: the `tax_rate` setting, 19 when it holds no percent from 0 to 100 (an empty string used to cast to 0, an out-of-range value would divide by zero in the gross→net conversion). Class docblock names the taxes-off case.
+- `src/Checkout/LineItemMapper.php` — `map()` takes an optional `?float $grossRate`; `moneyToCents()` became `netCents()`, which converts `round(cents × 100 / (100 + rate))` per amount when a rate is given (items, shipping, fees, discount, `wc-order` fallback) and is byte-identical to before when null. Class docblock names the gross case (plan risk).
+- `src/Checkout/PayloadBuilder.php` — `resolveTaxRate()` delegates the taxes-off decision to `OrderTaxRate::forOrder($order, $settings)`; positions are mapped with `wc_tax_enabled() ? null : $taxRate`.
+- `tests/Unit/OrderTaxRateTest.php` — existing calls pass `[]`; new: taxes off → setting (7, 0) even on a mixed order, taxes on never reads the setting, `fallback()` dataset (unset, empty, non-numeric, negative, >100, 100, 7.7, 0); `afterEach` resets the tax flag.
+- `tests/Unit/LineItemMapperTest.php` — gross at 19 % → `[2101, 419, 210, -420]` (discount included), negative fee and `wc-order` fallback converted, 0 % equals the net mapping, ids/descriptions/dates unchanged under conversion.
+- `tests/Unit/PayloadBuilderTest.php` — replaced the old "keeps the configured rate while taxes are off" (it used a taxed order) with a taxes-off shop order (items, shipping, fee, coupon, total 27,49): fallback 19/7/0 → rate + vat + positions = gross mapping, `net + round(net×rate/100)` within 1 cent per position of `get_total()`; unset/empty setting → 19 % and exactly 2749; ids equal taxes-on vs taxes-off; taxes-on order maps byte-for-byte as the net mapper (`[1000, 499]`).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/PayloadBuilderTest.php tests/Unit/OrderTaxRateTest.php → Tests:    54 passed (152 assertions)
+composer lint → "files":[] (clean)
+composer stan → [OK] No errors
+```
+tree: 5bf201784d16e7c3771ffa01695cc5bee962b308
+
+### Self-critique
+- Put the taxes-off switch in `OrderTaxRate::forOrder()` (as the goal says) and passed settings explicitly rather than a default arg; Step 3's `CheckoutHandler` refusal will call `forOrder($order, $settings)` and gets the fallback for free (never null with taxes off).
+- `LineItemMapper::map()`'s `$grossRate` defaults to null so every existing caller/test stays on the net path; PayloadBuilder decides gross vs net with a second `wc_tax_enabled()` call — same option read in the same request, so it cannot disagree with the one inside `forOrder()`.
+- Each amount is converted on its own (as the plan says), not the net total split back; the per-position rounding error is ≤ 0.5 cent net, hence the "≤ 1 cent per position" tolerance Step 3's total check (D3) must allow.
+- Behaviour change: an empty or out-of-range `tax_rate` setting now means 19 instead of `(float) ''` = 0. Least sure whether a shop deliberately saving an empty field meant 0 %; the field's default is 19 and Step 4 rewords it, so 19 looked the safer reading.
+- The shipping skip (`<= 0`) is evaluated on the converted cents; a 1-cent gross shipping stays 1 cent net, so no line disappears that was kept before.
+
+### Pressure-test questions for the reviewer
+1. Taxes-on byte-for-byte: `netCents($amount, null)` is exactly the old `moneyToCents()` — confirm no taxes-on caller passes a rate (only PayloadBuilder passes one, and only when `wc_tax_enabled()` is false).
+2. Is the 19-for-invalid fallback (empty / <0 / >100) the right call versus failing the order?
+3. Negative amounts (discount, negative fee) round half away from zero symmetrically — check `-420` / `-200` expectations.
+
+## Step 2 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `src/Checkout/PayloadBuilder.php:136` — `resolveTaxRate()` docblock now points to `OrderTaxRate::fallback()` for the taxes-off case (the setting is no longer read raw; invalid values mean 19) — `vendor/bin/pest tests/Unit/LineItemMapperTest.php tests/Unit/PayloadBuilderTest.php tests/Unit/OrderTaxRateTest.php` → 54 passed (152 assertions); `composer lint` clean; `composer stan` [OK] No errors
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `src/Gateway.php:134` — field description should say an empty / out-of-range value means 19 % → attached to Step 4
+
+### Checked
+Goal: taxes off → `forOrder()` returns `fallback($settings)`; every amount (items, shipping, fees, discount, `wc-order` fallback) goes through `netCents()` with the rate; PayloadBuilder passes the rate only when `wc_tax_enabled()` is false; ids/dates/descriptions untouched · Verify run after the review edit (fast; tree MATCH before it): 3 Pest files → 54 passed; `composer lint` clean; `composer stan` [OK] No errors · Verify's "within 1 cent per position" is asserted as total deviation ≤ count(positions), which is the same bound summed — acceptable · conventions: Non-negotiables (integer cents, idempotent ids, strict_types, `__()` untouched), Framework correctness, Tests & hygiene (Pest in tests/Unit, stubs, tax flag reset in afterEach of both files), Static analysis · callers: only `PayloadBuilder` calls `forOrder()` and `LineItemMapper::map()` in src · self-critique claims verified · UI walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. Confirmed: `grep` finds `LineItemMapper::map(` in src only at `PayloadBuilder.php:69`, passing `wc_tax_enabled() ? null : $taxRate`; with null, `netCents()` returns `(int) round($amount * 100)`, identical to the removed `moneyToCents()`. Test "maps a taxes-on order exactly as the net mapper does" compares JSON byte-for-byte and pins `[1000, 499]`.
+2. Reasonable: the field's default is `'19'` and its bounds (0–100) are only enforced in the browser, so an empty/out-of-range value is a misconfiguration, not a deliberate 0 %; a deliberate 0 still yields 0 (dataset `zero`). Refusing the order would block every taxes-off checkout on a cleared field. The behaviour change (empty used to mean 0 %) should be visible to the admin — attached to Step 4's description rewording.
+3. Correct: discount 500 → `round(500×100/119)` = `round(420.17)` = 420, emitted negated as -420; fee -238 → `round(-23800/119)` = -200 exactly; PHP `round()` is half away from zero for negatives, so symmetric with positives.
+
+## Step 2 — approved (2026-12-16)
+
+snagio: ticked

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Vorgio\Util\Uuid;
 use Vorgio\WooCommerce\Checkout\LineItemMapper;
 use Vorgio\WooCommerce\Checkout\PayloadBuilder;
+use Vorgio\WooCommerce\Tests\Stubs\WC_FeeItemStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_ShippingItemStub;
@@ -189,14 +190,75 @@ it('sends 0 for an order without tax lines', function () {
         ->and(vorgio_test_invoice_total_cents($payload))->toBe(1000);
 });
 
-it('keeps the configured rate while WooCommerce taxes are off', function () {
+/**
+ * An order placed while WooCommerce taxes are off: 25,00 € of items, 4,99 €
+ * shipping, a 2,50 € fee and a 5,00 € coupon, no tax recorded, so its total
+ * is what the customer pays, tax included.
+ */
+function vorgio_test_untaxed_shop_order(int $id): WC_OrderStub
+{
+    return new WC_OrderStub(
+        id: $id,
+        address1: 'X',
+        postcode: '1',
+        city: 'X',
+        discount: 5.00,
+        lineItems: [new WC_OrderItemStub(name: 'Mug', quantity: 2, subtotal: 25.00, total: 20.00, id: 11, productId: 31)],
+        shippingItems: [new WC_ShippingItemStub(name: 'DHL', total: 4.99, id: 12, methodId: 'flat_rate')],
+        feeItems: [new WC_FeeItemStub(name: 'Gift wrap', total: 2.50, id: 13)],
+        total: 27.49,
+    );
+}
+
+it('reads the prices as gross at the configured rate while WooCommerce taxes are off', function (string $setting, float $percent) {
     $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
-    $order = vorgio_test_taxed_payload_order(208, 19.0);
+    $order = vorgio_test_untaxed_shop_order(208);
+
+    $payload = PayloadBuilder::build($order, ['tax_rate' => $setting], VORGIO_TEST_PAYLOAD_OPERATION_ID);
+    $positions = $payload['invoice']['positions'];
+
+    expect($payload['invoice']['tax_rate'])->toBe($percent)
+        ->and($payload['client']['vat'])->toBe($percent)
+        ->and($positions)->toBe(LineItemMapper::map($order, VORGIO_TEST_PAYLOAD_OPERATION_ID, $percent))
+        ->and(abs(vorgio_test_invoice_total_cents($payload) - (int) round($order->get_total() * 100)))
+        ->toBeLessThanOrEqual(count($positions));
+})->with([
+    '19 %' => ['19', 19.0],
+    '7 %' => ['7', 7.0],
+    '0 %' => ['0', 0.0],
+]);
+
+it('falls back to 19 % while WooCommerce taxes are off and the setting holds no number', function (array $settings) {
+    $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
+
+    $payload = PayloadBuilder::build(vorgio_test_untaxed_shop_order(210), $settings, VORGIO_TEST_PAYLOAD_OPERATION_ID);
+
+    expect($payload['invoice']['tax_rate'])->toBe(19.0)
+        ->and(array_column($payload['invoice']['positions'], 'amount_cents'))->toBe([2101, 419, 210, -420])
+        ->and(vorgio_test_invoice_total_cents($payload))->toBe(2749);
+})->with([
+    'not set' => [[]],
+    'empty' => [['tax_rate' => '']],
+]);
+
+it('keeps the position ids of an order whether its prices are read as gross or net', function () {
+    $order = vorgio_test_untaxed_shop_order(211);
+    $taxesOn = PayloadBuilder::build($order, ['tax_rate' => '19'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
+    $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
+    $taxesOff = PayloadBuilder::build($order, ['tax_rate' => '19'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
+
+    expect(array_column($taxesOff['invoice']['positions'], 'id'))
+        ->toBe(array_column($taxesOn['invoice']['positions'], 'id'));
+});
+
+it('maps a taxes-on order exactly as the net mapper does', function () {
+    $order = vorgio_test_taxed_payload_order(212, 19.0);
 
     $payload = PayloadBuilder::build($order, ['tax_rate' => '7'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
 
-    expect($payload['invoice']['tax_rate'])->toBe(7.0)
-        ->and($payload['client']['vat'])->toBe(7.0);
+    expect(json_encode($payload['invoice']['positions'], JSON_THROW_ON_ERROR))
+        ->toBe(json_encode(LineItemMapper::map($order, VORGIO_TEST_PAYLOAD_OPERATION_ID), JSON_THROW_ON_ERROR))
+        ->and(array_column($payload['invoice']['positions'], 'amount_cents'))->toBe([1000, 499]);
 });
 
 it('refuses to build a payload for an order with no single tax rate', function () {

@@ -23,20 +23,34 @@ use WC_Order_Item_Tax;
  * {@see LineItemMapper} invoices them), shipping and fees by their total.
  * A line with no tax counts as 0 %; a line whose amount is zero (free
  * shipping, a free product) is ignored.
+ *
+ * With WooCommerce taxes off the order carries no taxes to read: the gateway
+ * setting "tax_rate" is the rate instead ({@see self::fallback()}), and the
+ * order's prices are read as gross at that rate ({@see LineItemMapper}).
  */
 final class OrderTaxRate
 {
     /** Decimals two rate percents are compared at. */
     private const PERCENT_PRECISION = 4;
 
+    /** The fallback rate in percent while the setting holds no percent from 0 to 100. */
+    private const DEFAULT_FALLBACK_PERCENT = 19.0;
+
     /**
-     * The rate in percent (0 for an untaxed order) of an order with
-     * WooCommerce taxes on, or null when the invoice cannot carry it: lines
-     * on different rates, a line with more than one rate id (compound
-     * taxes), or a rate id the order has no tax item with a percent for.
+     * The rate in percent (0 for an untaxed order) the order's invoice
+     * carries, or null when the invoice cannot carry one: lines on
+     * different rates, a line with more than one rate id (compound taxes),
+     * or a rate id the order has no tax item with a percent for. With
+     * WooCommerce taxes off it is always the fallback rate.
+     *
+     * @param  array<string, mixed>  $settings  Gateway settings array.
      */
-    public static function forOrder(WC_Order $order): ?float
+    public static function forOrder(WC_Order $order, array $settings): ?float
     {
+        if (! wc_tax_enabled()) {
+            return self::fallback($settings);
+        }
+
         $percents = self::ratePercents($order);
         /** @var array<string, float> $rates Distinct rates seen, keyed by their rounded percent. */
         $rates = [];
@@ -67,6 +81,24 @@ final class OrderTaxRate
         }
 
         return $rates === [] ? 0.0 : (float) reset($rates);
+    }
+
+    /**
+     * The gateway setting "tax_rate" in percent, which the invoice carries
+     * while WooCommerce taxes are off; 19 when the setting holds no percent
+     * from 0 to 100 (the field's bounds are only enforced in the browser).
+     *
+     * @param  array<string, mixed>  $settings  Gateway settings array.
+     */
+    public static function fallback(array $settings): float
+    {
+        $percent = $settings['tax_rate'] ?? null;
+
+        if (! is_numeric($percent) || (float) $percent < 0 || (float) $percent > 100) {
+            return self::DEFAULT_FALLBACK_PERCENT;
+        }
+
+        return (float) $percent;
     }
 
     /**

@@ -65,7 +65,8 @@ final class PayloadBuilder
             'tax_rate' => $taxRate,
             'due_offset_days' => (int) ($settings['due_offset_days'] ?? 14),
             'subject' => sprintf(__('Order %s', 'vorgio-for-woocommerce'), (string) $order->get_order_number()),
-            'positions' => LineItemMapper::map($order, $operationId),
+            // With WooCommerce taxes off the order's prices are gross at the fallback rate.
+            'positions' => LineItemMapper::map($order, $operationId, wc_tax_enabled() ? null : $taxRate),
         ];
 
         $send = [
@@ -133,7 +134,7 @@ final class PayloadBuilder
     /**
      * The invoice's one tax rate in percent: the order's own
      * ({@see OrderTaxRate::forOrder()}) when WooCommerce taxes are on, the
-     * gateway setting otherwise.
+     * gateway setting ({@see OrderTaxRate::fallback()}) otherwise.
      *
      * @param  array<string, mixed>  $settings
      *
@@ -143,11 +144,7 @@ final class PayloadBuilder
      */
     private static function resolveTaxRate(WC_Order $order, array $settings): float
     {
-        if (! wc_tax_enabled()) {
-            return (float) ($settings['tax_rate'] ?? 19);
-        }
-
-        $taxRate = OrderTaxRate::forOrder($order);
+        $taxRate = OrderTaxRate::forOrder($order, $settings);
         if ($taxRate === null) {
             throw new \DomainException(sprintf('Order %d has no single tax rate one invoice can carry.', (int) $order->get_id()));
         }

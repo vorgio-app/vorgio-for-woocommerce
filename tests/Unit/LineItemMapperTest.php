@@ -203,3 +203,36 @@ it('derives ids from product, variation, shipping method and occurrence, not fro
     expect($ids)->toBe($expected)
         ->and(array_unique($ids))->toHaveCount(9);
 });
+
+it('reads every amount as gross at the given rate and turns it into net cents', function () {
+    // 25,00 / 1,19 = 21,0084 · 4,99 / 1,19 = 4,1933 · 2,50 / 1,19 = 2,1008 · 5,00 / 1,19 = 4,2017
+    $positions = LineItemMapper::map(vorgio_test_full_order(), VORGIO_TEST_OPERATION_ID, 19.0);
+
+    expect(array_column($positions, 'amount_cents'))->toBe([2101, 419, 210, -420]);
+});
+
+it('turns a negative fee and the order fallback position into net cents too', function () {
+    $withFee = new WC_OrderStub(
+        id: 108,
+        lineItems: [new WC_OrderItemStub(name: 'Mug', quantity: 1, subtotal: 11.90, id: 1)],
+        feeItems: [new WC_FeeItemStub(name: 'Loyalty', total: -2.38, id: 2)],
+    );
+    $empty = new WC_OrderStub(id: 109, subtotal: 11.90);
+
+    expect(array_column(LineItemMapper::map($withFee, VORGIO_TEST_OPERATION_ID, 19.0), 'amount_cents'))->toBe([1000, -200])
+        ->and(LineItemMapper::map($empty, VORGIO_TEST_OPERATION_ID, 19.0)[0]['amount_cents'])->toBe(1000);
+});
+
+it('leaves gross amounts at a 0 % rate as they are', function () {
+    expect(LineItemMapper::map(vorgio_test_full_order(), VORGIO_TEST_OPERATION_ID, 0.0))
+        ->toBe(LineItemMapper::map(vorgio_test_full_order(), VORGIO_TEST_OPERATION_ID));
+});
+
+it('keeps every position id, description and date when the amounts are read as gross', function () {
+    $net = LineItemMapper::map(vorgio_test_full_order(), VORGIO_TEST_OPERATION_ID);
+    $gross = LineItemMapper::map(vorgio_test_full_order(), VORGIO_TEST_OPERATION_ID, 19.0);
+
+    foreach (['id', 'date', 'mode', 'description'] as $key) {
+        expect(array_column($gross, $key))->toBe(array_column($net, $key));
+    }
+});

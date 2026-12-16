@@ -23,6 +23,13 @@ use WC_Order_Item_Shipping;
  * single `tax_rate` over the whole invoice — using WC's tax-inclusive line
  * totals would double-count tax.
  *
+ * With WooCommerce taxes off the order records no tax, so its amounts are
+ * the prices the customer pays: they are read as gross at the invoice's
+ * fallback rate ({@see OrderTaxRate::fallback()}) and every amount — items,
+ * shipping, fees, the discount and the order fallback position — is turned
+ * into net cents, `round(gross / (1 + rate / 100))`, each on its own. With
+ * taxes on the amounts are net already and go through unchanged.
+ *
  * Discounts on the WC side are flattened into a negative-amount position
  * named "Discount" rather than mutating each line item, because it keeps
  * the line-by-line invoice readable.
@@ -45,9 +52,11 @@ final class LineItemMapper
 
     /**
      * @param  string  $operationId  The order's UUIDv7 operation id (order meta `_vorgio_operation_id`).
+     * @param  float|null  $grossRate  The rate in percent the order's amounts include (WooCommerce
+     *                                 taxes off), or null when they are net (taxes on).
      * @return list<array{id: string, date: string, mode: string, description: string, amount_cents: int}>
      */
-    public static function map(WC_Order $order, string $operationId): array
+    public static function map(WC_Order $order, string $operationId, ?float $grossRate = null): array
     {
         $date = self::positionDate($order, $operationId);
         $positions = [];
@@ -73,7 +82,7 @@ final class LineItemMapper
                     max(1, (int) $item->get_quantity()),
                     $name !== '' ? $name : __('Item', 'vorgio-for-woocommerce'),
                 ),
-                max(0, self::moneyToCents((float) $item->get_subtotal())),
+                max(0, self::netCents((float) $item->get_subtotal(), $grossRate)),
             );
         }
 
@@ -82,7 +91,7 @@ final class LineItemMapper
                 continue;
             }
 
-            $totalCents = self::moneyToCents((float) $shipping->get_total());
+            $totalCents = self::netCents((float) $shipping->get_total(), $grossRate);
             if ($totalCents <= 0) {
                 continue;
             }
@@ -108,11 +117,11 @@ final class LineItemMapper
                 self::occurrenceKey($occurrences, 'fee'),
                 $date,
                 $name !== '' ? $name : __('Fee', 'vorgio-for-woocommerce'),
-                self::moneyToCents((float) $fee->get_total()),
+                self::netCents((float) $fee->get_total(), $grossRate),
             );
         }
 
-        $discountCents = self::moneyToCents((float) $order->get_discount_total());
+        $discountCents = self::netCents((float) $order->get_discount_total(), $grossRate);
         if ($discountCents > 0) {
             $positions[] = self::position(
                 $operationId,
@@ -130,7 +139,7 @@ final class LineItemMapper
                 $date,
                 /* translators: %s: order number */
                 sprintf(__('Order %s', 'vorgio-for-woocommerce'), (string) $order->get_order_number()),
-                self::moneyToCents((float) $order->get_subtotal()),
+                self::netCents((float) $order->get_subtotal(), $grossRate),
             );
         }
 
@@ -179,8 +188,18 @@ final class LineItemMapper
         return (new OperationDerivation($operationId))->snapshotDateString();
     }
 
-    private static function moneyToCents(float $amount): int
+    /**
+     * An amount in net cents: as it is for a net amount (`$grossRate` null),
+     * else taken out of the gross at that rate, rounded half away from zero
+     * like the app rounds its VAT.
+     */
+    private static function netCents(float $amount, ?float $grossRate): int
     {
-        return (int) round($amount * 100);
+        $cents = (int) round($amount * 100);
+        if ($grossRate === null) {
+            return $cents;
+        }
+
+        return (int) round($cents * 100 / (100 + $grossRate));
     }
 }
