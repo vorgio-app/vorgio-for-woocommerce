@@ -68,7 +68,7 @@ which PHP-Scoper would prefix today, so the build config comes first.
 - **Risks:** the registration callback must not load the class when WooCommerce Blocks is absent (old WC) — hook only fires when it exists, but the `class_exists` guard belongs in `boot()`; the script file only lands in Step 3, so the handle points at a file that does not exist yet (no walkthrough here).
 - **Walkthrough:** none
 
-### Step 3 — Show the gateway in the block checkout, ship the asset in the ZIP, document it — ⬜ todo
+### Step 3 — Show the gateway in the block checkout, ship the asset in the ZIP, document it — ✅ done
 
 - **Goal:** `assets/js/blocks-checkout.js` registers the method with `wc.wcBlocksRegistry.registerPaymentMethod` (label = title, content = description, `canMakePayment` → true, D4); `build/build.sh` copies `assets/`; README.md and readme.txt (Description, FAQ, Changelog) say both checkouts are supported.
 - **Files:** `assets/js/blocks-checkout.js` (new); `build/build.sh`; `README.md`; `readme.txt`.

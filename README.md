@@ -9,6 +9,8 @@ When a customer picks **Pay by invoice (Vorgio)** at checkout, the plugin:
 3. Emails the invoice to the customer in the configured language.
 4. Moves the WC order to **on-hold** until Vorgio confirms send (and optionally payment) via webhooks.
 
+The method is offered in both checkouts: the classic `[woocommerce_checkout]` shortcode and the Cart and Checkout blocks. Both place the order through the same gateway code, so the invoice, the one-invoice-per-order guarantee and the EUR and one-rate rules below are identical. In the block checkout the method shows the gateway's **Title** and **Description** settings.
+
 Subscribe the Vorgio webhook endpoint (`https://your-shop.example/wp-json/vorgio/v1/webhook`) to all four events the plugin handles:
 
 - `invoice.sent` — moves the order to the configured status when the fulfilment trigger is "On invoice sent"; otherwise adds an order note.
@@ -65,8 +67,10 @@ src/                         Plugin classes (namespace Vorgio\WooCommerce\…)
   Checkout/LineItemMapper.php
   Webhook/WebhookController.php
   Admin/OrderAdmin.php
+  Blocks/PaymentMethodType.php
   Support/Logger.php
   Support/SdkFactory.php
+assets/js/blocks-checkout.js Block-checkout payment method script (no build step)
 tests/Unit/                  Pest unit tests
 build/                       Scoper config + build scripts
 ```

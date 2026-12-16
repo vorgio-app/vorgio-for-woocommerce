@@ -31,6 +31,9 @@ cp \
 cp -R "$ROOT/build/output/src" "$STAGING/src"
 cp -R "$ROOT/build/output/vendor" "$STAGING/vendor"
 
+# Browser assets (the block-checkout payment method script).
+cp -R "$ROOT/assets" "$STAGING/assets"
+
 # Languages dir (may be empty in v0.x).
 if [ -d "$ROOT/languages" ]; then
     cp -R "$ROOT/languages" "$STAGING/languages"

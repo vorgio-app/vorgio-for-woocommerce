@@ -196,3 +196,97 @@ Goal: `PaymentMethodType` (name `vorgio`, `is_active` = enabled + non-blank toke
 ## Step 2 — approved (2026-12-16)
 
 snagio: ticked
+commit: 5b8ee31
+
+## Step 3 — started (2026-12-16)
+
+base_sha: 5b8ee315e56edc1463b6f87ef7c86085afc65daf
+mode: fresh
+dirty: plans/issues/01a2644f-69f8-72ed-87f8-d5aea884f97f-vorgio-for-woocommerce-support-the-block-based-checkout.log.md
+dirty: plans/issues/01a2644f-69f8-72ed-87f8-d5aea884f97f-vorgio-for-woocommerce-support-the-block-based-checkout.md
+
+## Step 3 — implemented (2026-12-16)
+
+base_sha: 5b8ee315e56edc1463b6f87ef7c86085afc65daf
+
+### Changed
+- `assets/js/blocks-checkout.js` (new) — plain-JS block payment method: `wc.wcBlocksRegistry.registerPaymentMethod` with name `vorgio`, label/ariaLabel = settings title, content/edit = settings description, `canMakePayment` → true, `supports.features` from the server data. Data read via `wc.wcSettings.getSetting('vorgio_data')`, decoded with `wp.htmlEntities.decodeEntities` and passed as React children (text nodes only, no `RawHTML`/`dangerouslySetInnerHTML`, D4). Description uses `white-space: pre-line` so line breaks from the textarea stay visible. No strings of its own; uses only the four handles in `PaymentMethodType::SCRIPT_DEPENDENCIES`.
+- `build/build.sh` — copies `assets/` into the staged plugin tree, so the ZIP ships the script.
+- `README.md` — paragraph: both checkouts supported, same gateway code, Title/Description shown in the block checkout; project layout lists `Blocks/PaymentMethodType.php` and the asset.
+- `readme.txt` — Description paragraph, new FAQ "Does it work with the block-based checkout?", Unreleased changelog entry "New: … block-based Cart and Checkout …".
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+bash build/build.sh && unzip -l dist/vorgio-for-woocommerce-0.1.0.zip | grep 'assets/js/blocks-checkout.js' → 2022  12-16-2026 23:40   vorgio-for-woocommerce/assets/js/blocks-checkout.js
+vendor/bin/pest tests/Unit/BlocksPaymentMethodTypeTest.php → Tests:    13 passed (15 assertions)
+node --check assets/js/blocks-checkout.js → ok (syntax)
+composer lint → {"files":[]} (clean; no PHP changed)
+composer stan → [OK] No errors
+```
+bash build/build.sh (zip check above) → Built dist/vorgio-for-woocommerce-0.1.0.zip · tree 4a20ace9bf87156d0631b08c05cc03ff49c1c486
+Staged `dist/vorgio-for-woocommerce/src/Blocks/PaymentMethodType.php` keeps `use Automattic\WooCommerce\Blocks\Payments\Integrations\AbstractPaymentMethodType;` unscoped.
+UI walkthrough: deferred to the review's full pass
+tree: 4a20ace9bf87156d0631b08c05cc03ff49c1c486
+
+### Self-critique
+- Text-only rendering means a description that a merchant wrote with HTML (e.g. a link) shows the tags literally in the block checkout, while the classic checkout renders it through `wpautop`/`wp_kses_post`. That is D4 as decided; the default description is plain text.
+- `getSetting('vorgio_data')` rather than `getPaymentMethodData('vorgio')`: the former exists in every WooCommerce version with blocks; the latter only in newer ones. Both read the same `vorgio_data` key that `AbstractPaymentMethodType` publishes.
+- An empty Title setting gives an empty label (no client-side fallback, since the script has no strings of its own); the classic checkout behaves the same, and WooCommerce saves the default title with the first save of the settings.
+- `supports.features` passes `data.supports` straight through; if it were missing WooCommerce defaults to `['products']`, which equals `Gateway::SUPPORTS`.
+- No JS test harness exists in this repo; the script is proven only by `node --check` and the walkthrough.
+
+### Pressure-test questions for the reviewer
+1. In the block checkout, set the Description to `<script>alert(1)</script> &amp; <b>x</b>`: does it render as literal text (`&amp;` decoded to `&`), with no alert and no bold?
+2. Console on the checkout page: no "wc.wcBlocksRegistry … undefined" or missing-dependency errors, and the other payment methods (bank transfer, COD) still render and can be selected.
+3. A USD or mixed-rate cart: is the Vorgio radio absent (Store API filters via `is_available()`), with no JS error?
+4. Place order with Vorgio selected: on-hold, one invoice, order-received page; with a Vorgio failure, the "We could not issue your invoice…" notice and the customer stays on checkout.
+
+## Step 3 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- infra · S · local Vorgio app, team `studio-becker` — the test team's free-plan clients quota is exhausted (`Quota exceeded: clients quota exceeded on the free plan (22 / 10 used). (402)`), so no walkthrough can drive a successful Vorgio checkout until the quota is raised or reset locally — unrelated (local test data, not plugin code)
+
+### Checked
+Goal: `assets/js/blocks-checkout.js` registers `vorgio` via `wc.wcBlocksRegistry.registerPaymentMethod` (label/ariaLabel = title, content/edit = description, `canMakePayment` → true), `build/build.sh` copies `assets/`, README.md + readme.txt (Description, FAQ, Changelog) updated — all true · `vendor/bin/pest tests/Unit/BlocksPaymentMethodTypeTest.php` → 13 passed (15 assertions) (run) · `node --check assets/js/blocks-checkout.js` → ok (run) · build + `unzip -l … | grep assets/js/blocks-checkout.js` → present (logged, tree match 4a20ace9) · `composer stan` → [OK] No errors (run) · conventions: Non-negotiables (no secret reaches the browser: data is title/description/supports only, D5), Framework correctness, Tests & hygiene (no PHP changed; no JS harness exists), UI/template rules (script has no strings → no .pot change, D4) · script uses only globals of its four declared handles (`wc-blocks-registry`, `wc-settings`, `wp-element`, `wp-html-entities`); no `RawHTML`/`dangerouslySetInnerHTML` (grep) · self-critique claims verified (text-only rendering, `getSetting('vorgio_data')`, supports passthrough) · scope: only the step's four files · walkthrough: full pass below (Playwright MCP, headless, probe fresh).
+
+### Answers to the pressure-test questions
+1. Description set to `<script>window.__xss=1;alert(1)</script> &amp; <b>x</b>\nWT-desc-4c9e`: `.vorgio-blocks-description` textContent was exactly `<script>window.__xss=1;alert(1)</script> & <b>x</b>\nWT-desc-4c9e` — `&amp;` decoded to `&`, `window.__xss` stayed `0`, no `<b>` element inside, no dialog.
+2. Console on `/checkout/`: no errors on load; the only WooCommerce dependency-detection warning (`An inline or unknown script accessed wc.wcBlocksData without proper dependency declaration`) appeared after the form was filled and names `wcBlocksData`, which `blocks-checkout.js` never touches (grep: no match) — not ours. Cash on delivery (enabled temporarily) rendered beside Vorgio and could be selected (checked → `cod`, Vorgio description unmounted) and back.
+3. Shop currency switched to USD: the Store API listed only `cod`, no `.vorgio-blocks-label`, no console warning or error.
+4. Failure path: "Place Order" with Vorgio → Store API 400, notice "We could not issue your invoice. Please try again or contact us if the problem persists.", stayed on `/checkout/`; order 46 `failed`, payment method `vorgio`, created via `store-api`, note `Vorgio checkout failed: Quota exceeded … (402)`. Second click reused order 46 (one order, second identical note), no new order. Success path could not be driven: the local app's test team is over its clients quota (see Carry forward); it runs through the same `Gateway::process_payment()` that the failure path proves is wired to the block checkout.
+
+#### UI walkthrough — block checkout (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Pay by invoice" radio (Title setting) | selects invoice payment | — | radio `vorgio` checked by default, label text `Pay by invoice` = current Title setting | /checkout/ | ✓ |
+| description under the radio | invoice by email, text only | WT-desc-4c9e | rendered as literal text incl. `<script>`/`<b>`, line break kept (pre-line), `__xss` = 0 | /checkout/ | ✓ |
+| other method radio (Cash on delivery) | selects that method | — | `cod` checked, Vorgio description unmounted; reselecting Vorgio shows it again | /checkout/ | ✓ |
+| "Place Order" with Vorgio (success) | on-hold, invoice, order-received | — | not driven: local app returns 402 clients quota for the test team | — | n/a (env) |
+| "Place Order" after a Vorgio failure | error notice, stays on checkout | WT-8b21e (last name) | notice "We could not issue your invoice…"; order 46 failed, billing last name `WT-8b21e`, via `store-api`; form kept `erika3@example.test` on retry, same order reused | /checkout/ | ✓ |
+| method hidden for a USD cart | not offered | — | only `cod` listed, total `$19,99` | /checkout/ | ✓ |
+| "View cart" link (no "Return to cart" link on this checkout page) | back to the cart | — | href `http://localhost:8080/cart/` (not followed) | /cart/ | ✓ |
+| contact / address fields | unchanged | — | email, country DE, name, address, postcode, city, phone render and accept input; no shipping section (product without shipping) | /checkout/ | ✓ |
+
+Console: `[INFO] [WooCommerce] Dependency detection enabled. Warnings will be shown for scripts that access wc.* globals without proper dependencies.` · `[LOG] JQMIGRATE: Migrate is installed, version 3.6.0` · `[WARNING] [WooCommerce] An inline or unknown script accessed wc.wcBlocksData without proper dependency declaration. This script should declare "wc-blocks-data-store" as a dependency.` · `[ERROR] Failed to load resource: the server responded with a status of 400 (Bad Request) @ /wp-json/wc/store/v1/checkout` (the expected failure response)
+Divergence: the plan's inventory names a "Return to cart" link; this Checkout block renders none (only the store notice's "View cart"). And the success path was predicted drivable but is blocked by the local app's quota. Test settings (description, COD enabled, currency) restored afterwards; the Docker stack and app server I started were stopped.
+
+## Step 3 — approved (2026-12-16)
+
+snagio: ticked
