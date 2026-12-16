@@ -278,3 +278,110 @@ Goal: mixed-rate refusal sits after the token check and before `operationIdFor()
 ## Step 3 — approved (2026-12-16)
 
 snagio: ticked
+commit: 1ed86fb
+
+## Step 4 — started (2026-12-16)
+
+base_sha: 1ed86fb6ef6d148f78bbc4f7463f35be0d97da32
+mode: fresh
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.log.md
+dirty: plans/issues/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+
+## Step 4 — implemented (2026-12-16)
+
+base_sha: 1ed86fb6ef6d148f78bbc4f7463f35be0d97da32
+
+### Changed
+- `src/Checkout/OrderTaxRate.php` — new `forCart(WC_Cart, settings)`: same decision as `forOrder()` over the cart's computed taxes (products by `line_subtotal` + `line_tax_data['subtotal']`, shipping by `get_shipping_total()` + `get_shipping_taxes()` as one line, fees by `total` + `tax_data`), percents from `WC_Tax::get_rate_percent_value()` memoised per call; taxes off → `fallback()`. The line loop moved into a shared private `commonRate(lines, percentOf)` so order and cart cannot drift; `forOrder()` behaviour unchanged.
+- `src/Gateway.php` — `is_available()` = old checks `&& cartHasOneTaxRate()`; that returns true without a `WC_Cart` (admin, REST, cron) and on the pay-for-order page (session cart is not the order; `CheckoutHandler` stays the defence), otherwise `forCart() !== null`. Field `tax_rate` (key kept, default '19') retitled "Fallback tax rate (%)", description says taxes-off only, prices read as gross, empty/out-of-range means 19 % (the **Also** line from Step 2), with taxes on the rate comes from the order.
+- `tests/Stubs/wp-rest.php` — `WC_Cart` (items, shipping total/taxes, fees), `WC_Tax::get_rate_percent_value()` reading `$GLOBALS['vorgio_wc_test_tax_rates']` (0 for unknown, like WC), `WC()` carrying `$GLOBALS['vorgio_wc_test_cart']`, `is_checkout_pay_page()` on `$GLOBALS['vorgio_wc_test_pay_page']`.
+- `tests/Pest.php` — resets the three new globals per test; `vorgio_test_cart_item()` helper.
+- `tests/Unit/OrderTaxRateTest.php` — `forCart` block: 19 % incl. shipping+fee, 7 %, empty / never-calculated cart → 0, zero-amount lines ignored, 7+19 → null, 19 + untaxed shipping → null, 19 + 7 % fee → null, two rate ids → null, taxes off → fallback.
+- `tests/Unit/GatewayTest.php` — field retitle/description/default with key `tax_rate`; available without cart, for single-rate cart, on pay page with mixed cart, for mixed cart with taxes off; unavailable for 7+19, for 19 + untaxed shipping, and when disabled.
+- `README.md` — new section "Tax rates: one rate per order" (taxes on/off, mixed carts not offered/refused, total check, EUR only).
+- `readme.txt` — FAQ "Which tax rates does the plugin support?" and one Unreleased changelog line for the whole issue (steps 1–3 had added none).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/OrderTaxRateTest.php → Tests:    46 passed (76 assertions)
+composer lint → {"files":[]} (clean)
+composer stan → [OK] No errors
+```
+UI walkthrough: deferred to the review's full pass
+tree: 9059d0183bbdf63379cb46908ffb61cc0e8eec84
+
+### Self-critique
+- Shipping over several packages is one line (`get_shipping_taxes()` is summed by rate id). A cart with one taxed and one untaxed package at a non-zero total reads as single-rate; `CheckoutHandler` (order shipping items, per item) still refuses such an order. Considered reading `WC()->shipping()->get_packages()` + chosen rates; rejected as far more WC surface for a rare case.
+- Cart percents come from the live tax table, the order's from its tax items; an unknown rate id gives 0 % in the cart (WC's own behaviour), so it would read as mixed against a taxed line — safe direction (gateway hidden), not unsafe.
+- `is_checkout_pay_page()` is called only once a cart exists, to avoid conditional-tag calls in admin/cron; with a cart in a REST Store API request it returns false, so the cart is checked there as intended.
+- Not sure whether the block checkout re-requests payment methods after a coupon/shipping/address change re-taxes the cart — that is the walkthrough's job (plan Risks).
+- The diff of `OrderTaxRate.php` looks like `invoiceTotalCents()`/`fallback()` moved; they did not change — git paired the new `forCart()`/helpers against them.
+
+### Pressure-test questions for the reviewer
+1. Block checkout: switch a single-rate cart to mixed (add a 7 % item, or pick a shipping method with no tax) and back — does "Pay by invoice (Vorgio)" disappear/reappear without reload, and does a mixed order placed via a stale UI still get refused by `CheckoutHandler`?
+2. Does `is_available()` ever fatal or emit a notice on the gateway settings screen, the Payments list, or Store API requests (WC()->cart null or not yet totals-calculated)?
+3. Saved value of `tax_rate` survives a save of the settings form (key unchanged).
+
+## Step 4 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- bug · M · `src/Plugin.php` — the plugin registers no block-checkout payment method (no `AbstractPaymentMethodType`, no `woocommerce_blocks_payment_method_type_registration`, no script): at `/checkout/` "Pay by invoice" is never shown, even for a single-rate cart ("There are no payment methods available"), while the Store API lists `vorgio` in `payment_methods`. Predates this issue (no such code in git history); conventions (`Framework correctness`, `UI / template rules`) assume it exists — unrelated to this step, needs design (block integration script + build)
+
+### Checked
+Goal + Also line: `is_available()` = old checks && `cartHasOneTaxRate()` (true without `WC_Cart` and on the pay page), field `tax_rate` key/default kept, retitled, description names taxes-off/gross/empty-or-out-of-range = 19 %; README + readme.txt FAQ + changelog state one rate per order, mixed carts not offered, fallback, EUR only · Verify (tree MATCH, run myself): `vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/OrderTaxRateTest.php` → 46 passed (76 assertions); `composer lint` → `{"files":[]}` · `composer stan` → [OK] No errors · conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis, UI / template rules (`languages/` is empty — no .pot/de_DE to update) · self-critique: shipping summed over packages (accepted; `CheckoutHandler` still refuses per shipping item), unknown rate id → 0 % hides the gateway (safe direction), `is_checkout_pay_page()` only after a cart exists — all confirmed in the diff · walkthrough full (Playwright MCP, tier 1; probes: visible/raf fired, scrollY 500, click delivered via form submit) on the local Docker shop with temporary fixtures (19 % + 7 % DE rates, a 7 % product, taxed/untaxed flat rates, coupon), all removed afterwards; stack and app server stopped
+
+### Answers to the pressure-test questions
+1. Block checkout UI cannot show the gateway at all (carry forward above). Its data source re-evaluates on every cart change: Store API `payment_methods` was `[]` for 19 %+7 %, `["vorgio"]` after `cart/remove-item`, `[]` after `select-shipping-rate` to untaxed shipping, `["vorgio"]` back on taxed shipping, `[]` after `add-item` of the 7 % product. Classic checkout re-evaluates on shipping change without reload (below). A mixed order via a stale UI is refused by `CheckoutHandler` (Step 3 tests).
+2. No fatal or notice: settings screen and Store API requests rendered fine; last 15 lines of `debug.log` (WP_DEBUG on) carry no vorgio/fatal/warning/notice; no-cart path pinned by `GatewayTest` › "is available without a cart…".
+3. Yes: saved `tax_rate` = 7.5 via "Save changes" read back from `woocommerce_vorgio_settings['tax_rate']` and from the field after reload; key unchanged.
+
+#### UI walkthrough — gateway settings (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Fallback tax rate (%)" | rate used only with taxes off | — | label + help tip render the new text; value 19 → saved 7.5 | …section=vorgio | ✓ |
+| "Save changes" | persists every field | WT-4c9e1 (Sender name override) + 7.5 | option holds `sender_override: WT-4c9e1`, `tax_rate: '7.5'`; every other key written with its default | …section=vorgio | ✓ |
+| leave without saving (reload) | changes discarded, browser warns | WT-b27d0 | beforeunload dialog shown; after accept field shows WT-4c9e1 | …section=vorgio | ✓ |
+| Enable, Title, Description, API token, base URL, webhook secret, trigger, status, language, terms, email subject/body, debug | stored | — | all render stored values; token/secret are `type=password` | — | ✓ inventory |
+
+#### UI walkthrough — classic checkout (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Pay by invoice" for 19 % product + 7 % product | not offered | — | no payment method listed; tax rows MwSt 19 €4,12 / MwSt 7 €0,65 | /classic-checkout/ | ✓ |
+| same, single 19 % cart, taxed shipping | offered | — | ["Pay by invoice"] | /classic-checkout/ | ✓ |
+| shipping radio → "WT versand steuerfrei" | totals recalculated | — | gateway gone without reload | /classic-checkout/ | ✓ |
+| shipping radio → "WT versand 19" | totals recalculated | — | gateway back | /classic-checkout/ | ✓ |
+| coupon apply `wt10` / remove | totals recalculated | — | −€1,68, total €23,82, gateway kept; removed → €25,82, gateway kept | /classic-checkout/ | ✓ |
+| "Place order" (single-rate) | invoice issued | — | order 39 passed the tax checks, app answered 402 quota exceeded (local team data) → order failed with note | /classic-checkout/ | not verifiable (env) |
+| error notice on refused order | "We could not issue your invoice…" | — | "We could not issue your invoice. Please try again or contact us if the problem persists." | /classic-checkout/ | ✓ |
+| billing country / postcode | taxes recalculated | — | not driven (shop zone is DE only) | — | to-verify |
+
+#### UI walkthrough — block checkout (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Pay by invoice (Vorgio)" for single-rate cart | offered | — | "There are no payment methods available."; `wcSettings.paymentMethodData` empty, no vorgio script; Store API `payment_methods: ["vorgio"]` | /checkout/ | ✗ pre-existing, carried forward |
+| availability on cart changes | re-evaluated | — | Store API toggles `[]`/`["vorgio"]` on remove-item, select-shipping-rate, add-item (answer 1) | /wp-json/wc/store/v1/cart | ✓ |
+
+No nonce on checkout surfaces: they hold no discardable state the step touches.
+Console: settings — `JQMIGRATE: Migrate is installed, version 3.6.0`; `[DOM] Multiple forms should be contained in their own form elements…` (verbose). Block checkout — `[WooCommerce] Dependency detection enabled…`; `JQMIGRATE…`; WARNING `An inline or unknown script accessed wc.wcBlocksRegistry without proper dependency declaration…`. Classic checkout — `JQMIGRATE…`. No errors.
+Divergence: predicted the block checkout would show "Pay by invoice (Vorgio)" for a single-rate cart (plan inventory, surface map); it shows no payment method at all, because the plugin has no block integration.
+
+## Step 4 — approved (2026-12-16)
+
+snagio: ticked

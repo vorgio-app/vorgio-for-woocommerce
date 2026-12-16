@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Vorgio\WooCommerce;
 
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
+use Vorgio\WooCommerce\Checkout\OrderTaxRate;
 use Vorgio\WooCommerce\Support\SdkFactory;
+use WC_Cart;
 use WC_Order;
 use WC_Payment_Gateway;
 
@@ -132,9 +134,9 @@ class Gateway extends WC_Payment_Gateway
                 'desc_tip' => true,
             ],
             'tax_rate' => [
-                'title' => __('Tax rate (%)', 'vorgio-for-woocommerce'),
+                'title' => __('Fallback tax rate (%)', 'vorgio-for-woocommerce'),
                 'type' => 'number',
-                'description' => __('Tax percentage applied to the invoice. Vorgio computes totals from this rate.', 'vorgio-for-woocommerce'),
+                'description' => __('Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order.', 'vorgio-for-woocommerce'),
                 'default' => '19',
                 'custom_attributes' => ['min' => 0, 'max' => 100, 'step' => '0.01'],
                 'desc_tip' => true,
@@ -195,6 +197,12 @@ class Gateway extends WC_Payment_Gateway
         ];
     }
 
+    /**
+     * Offered only when enabled, configured and the current cart can be
+     * invoiced at one tax rate. A cart that mixes rates (7 % and 19 %, or
+     * taxed goods with untaxed shipping) is not offered the gateway, since
+     * {@see CheckoutHandler} would refuse its order anyway.
+     */
     public function is_available()
     {
         if ($this->enabled !== 'yes') {
@@ -205,6 +213,26 @@ class Gateway extends WC_Payment_Gateway
             return false;
         }
 
-        return parent::is_available();
+        return parent::is_available() && $this->cartHasOneTaxRate();
+    }
+
+    /**
+     * Whether the cart being checked out carries one tax rate. True where no
+     * checkout cart is in play — no cart (admin, REST, cron) or the
+     * pay-for-order page, whose order is not the session cart — and
+     * {@see CheckoutHandler} remains the defence there.
+     */
+    private function cartHasOneTaxRate(): bool
+    {
+        $cart = function_exists('WC') ? WC()->cart : null;
+        if (! $cart instanceof WC_Cart) {
+            return true;
+        }
+
+        if (function_exists('is_checkout_pay_page') && is_checkout_pay_page()) {
+            return true;
+        }
+
+        return OrderTaxRate::forCart($cart, $this->settings) !== null;
     }
 }

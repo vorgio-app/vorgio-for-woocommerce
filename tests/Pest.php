@@ -24,7 +24,7 @@ uses()->beforeEach(function () {
     $GLOBALS['vorgio_wc_test_notices'] = [];
     $GLOBALS['vorgio_wc_test_logs'] = [];
     $GLOBALS['vorgio_wc_test_scheduled'] = [];
-    unset($GLOBALS['vorgio_wc_test_tax_enabled']);
+    unset($GLOBALS['vorgio_wc_test_tax_enabled'], $GLOBALS['vorgio_wc_test_cart'], $GLOBALS['vorgio_wc_test_tax_rates'], $GLOBALS['vorgio_wc_test_pay_page']);
     WC_OrderStub::resetRegistry();
 })->in('Unit');
 
@@ -189,4 +189,21 @@ function vorgio_test_take_over(int $orderId): WC_OrderStub
     expect($handler->handle($order))->toBeTrue();
 
     return $order;
+}
+
+/**
+ * A cart line as `WC_Cart::get_cart()` holds it once totals are calculated:
+ * the pre-discount `line_subtotal` and its taxes by rate id. A line with no
+ * taxes is untaxed.
+ *
+ * @param  array<int, float>  $taxesByRate  Rate id => tax amount.
+ * @return array<string, mixed>
+ */
+function vorgio_test_cart_item(float $subtotal, array $taxesByRate = []): array
+{
+    return [
+        'line_subtotal' => $subtotal,
+        'line_total' => $subtotal,
+        'line_tax_data' => ['subtotal' => $taxesByRate, 'total' => $taxesByRate],
+    ];
 }

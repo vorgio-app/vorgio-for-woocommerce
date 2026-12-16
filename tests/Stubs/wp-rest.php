@@ -135,3 +135,85 @@ if (! class_exists('WP_Error', false)) {
         }
     }
 }
+
+if (! class_exists('WC_Cart', false)) {
+    /**
+     * The parts of WooCommerce's WC_Cart the gateway reads, holding what the
+     * cart last computed: items with `line_subtotal` and `line_tax_data`,
+     * the shipping total and taxes over all packages, and fees as objects
+     * with `total` and `tax_data`.
+     */
+    class WC_Cart
+    {
+        /**
+         * @param  array<string, array<string, mixed>>  $items
+         * @param  array<int, float>  $shippingTaxes  Taxes by rate id.
+         * @param  list<object>  $fees
+         */
+        public function __construct(
+            private array $items = [],
+            private float $shippingTotal = 0.0,
+            private array $shippingTaxes = [],
+            private array $fees = [],
+        ) {
+        }
+
+        public function get_cart(): array
+        {
+            return $this->items;
+        }
+
+        public function get_shipping_total(): float
+        {
+            return $this->shippingTotal;
+        }
+
+        public function get_shipping_taxes(): array
+        {
+            return $this->shippingTaxes;
+        }
+
+        public function get_fees(): array
+        {
+            return $this->fees;
+        }
+    }
+}
+
+if (! class_exists('WC_Tax', false)) {
+    /**
+     * The live tax table: the percent of each rate id in
+     * `$GLOBALS['vorgio_wc_test_tax_rates']`, 0 for an unknown id like
+     * WooCommerce's own lookup.
+     */
+    class WC_Tax
+    {
+        public static function get_rate_percent_value($key_or_rate): float
+        {
+            return (float) ($GLOBALS['vorgio_wc_test_tax_rates'][(int) $key_or_rate] ?? 0);
+        }
+    }
+}
+
+if (! function_exists('WC')) {
+    /**
+     * WooCommerce's main instance, carrying `$GLOBALS['vorgio_wc_test_cart']`
+     * as its cart (null like in admin, REST and cron requests unless a test
+     * sets one).
+     */
+    function WC(): object
+    {
+        return (object) ['cart' => $GLOBALS['vorgio_wc_test_cart'] ?? null];
+    }
+}
+
+if (! function_exists('is_checkout_pay_page')) {
+    /**
+     * The pay-for-order page; on while `$GLOBALS['vorgio_wc_test_pay_page']`
+     * is true.
+     */
+    function is_checkout_pay_page(bool $use_query_params = false): bool
+    {
+        return $GLOBALS['vorgio_wc_test_pay_page'] ?? false;
+    }
+}

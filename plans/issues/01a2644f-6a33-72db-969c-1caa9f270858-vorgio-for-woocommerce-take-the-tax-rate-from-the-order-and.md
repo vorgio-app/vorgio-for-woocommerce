@@ -65,7 +65,7 @@
 | `src/Gateway.php:198` `is_available()` | offered for mixed carts | Step 4 |
 | `src/Gateway.php:134` `tax_rate` field description | promises the rate is always used | Step 4 |
 
-### Step 4 — Hide the gateway for mixed-rate carts, reword the setting, document the one-rate limit — ⬜ todo
+### Step 4 — Hide the gateway for mixed-rate carts, reword the setting, document the one-rate limit — ✅ done
 
 - **Goal:** `Gateway::is_available()` returns false when `WC()->cart` exists and `OrderTaxRate::forCart()` says mixed. The "Tax rate (%)" field is renamed to "Fallback tax rate (%)", and its description says it applies only when WooCommerce taxes are off and prices are read as gross. README.md and the readme.txt FAQ (plus a changelog line) state the limit: one tax rate per order. Mixed carts don't offer the gateway, taxes-off shops use the fallback, and non-EUR orders are not covered yet.
 - **Files:** `src/Gateway.php`, `src/Checkout/OrderTaxRate.php` (`forCart()`), `tests/Stubs/wp-rest.php` (`WC()` with a cart stub, `WC_Tax::get_rate_percent_value()`), `tests/Unit/GatewayTest.php`, `README.md`, `readme.txt`

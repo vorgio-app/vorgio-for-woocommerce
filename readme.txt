@@ -52,10 +52,15 @@ Customer name, address, and email are forwarded to Vorgio so the invoice can be 
 
 The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. If the request may have reached Vorgio before the connection broke, the plugin checks 15 minutes later whether Vorgio created an invoice for the order; if the order is still failed by then, it cancels that invoice (Vorgio issues a Stornorechnung) and notes it on the order. The API token needs the `invoices:read` and `invoices:cancel` abilities for this, which the **Shop checkout (one-shot)** preset grants; without it, an order note asks you to cancel the invoice in Vorgio by hand.
 
+= Which tax rates does the plugin support? =
+
+One tax rate per order, because a Vorgio invoice carries a single rate. With WooCommerce taxes on, the invoice takes the rate from the order's own tax lines. A cart that mixes rates (for example products at 7 % and 19 %, or taxed products with untaxed shipping) is not offered Pay by invoice at checkout, and such an order is refused with an order note. With WooCommerce taxes off, the setting "Fallback tax rate (%)" (default 19 %) is used and prices are read as including tax at that rate. Only EUR orders are covered so far.
+
 == Changelog ==
 
 = Unreleased =
 
+* Fix: the invoice now carries the tax rate of the order (19 %, 7 %, 0 %, …) instead of the gateway setting, so its total equals the order total. Orders that mix tax rates are refused with an order note, and Pay by invoice is not offered for a cart that mixes them. The setting is now "Fallback tax rate (%)" and applies only while WooCommerce taxes are off, when prices are read as including tax at that rate. Before calling Vorgio the plugin checks the invoice total against the order total.
 * New: the plugin handles the `invoice.cancelled` and `invoice.reminder_sent` webhooks. A cancelled invoice moves an order that is still on-hold or pending payment to cancelled; an order in any other status only gets a private order note. A payment reminder adds a private order note, with the pay-by date when Vorgio sends one. Subscribe your Vorgio webhook endpoint to both events to use this.
 * Fix: an order that stays failed after a checkout attempt whose answer was lost no longer leaves an open invoice in Vorgio. 15 minutes later the plugin looks the invoice up and cancels it, with an order note; a later retry of the order then issues a fresh invoice. Tokens without the `invoices:cancel` ability get an order note asking to cancel by hand instead.
 * Fix: a checkout retried after the first attempt timed out no longer fails when the customer changed the billing address or shipping method in between. The order takes over the invoice Vorgio already created for the first attempt, and an order note says that this invoice carries the details of that attempt. With the fulfilment trigger "On invoice sent", such an order moves on to its configured status at once, since that invoice was already sent, and the note says that an earlier "not this order's invoice" note was about this invoice; the next `invoice.sent` for it changes nothing more.

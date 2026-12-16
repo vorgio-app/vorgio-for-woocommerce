@@ -16,6 +16,15 @@ Subscribe the Vorgio webhook endpoint (`https://your-shop.example/wp-json/vorgio
 - `invoice.cancelled` — moves an order still `on-hold` or `pending` to `cancelled`; any other status only gets a private order note (no refund).
 - `invoice.reminder_sent` — adds a private order note about the payment reminder, with its pay-by date when sent. Nothing else changes.
 
+## Tax rates: one rate per order
+
+A Vorgio invoice carries a single tax rate, so the plugin invoices an order only when all of it is taxed at one rate:
+
+- **WooCommerce taxes on:** the invoice takes the rate from the order's own tax lines (19 %, 7 %, 0 %, …). A cart that mixes rates — products at 7 % and 19 %, or taxed products with untaxed shipping or fees — is not offered **Pay by invoice (Vorgio)** at checkout, and such an order placed another way (e.g. the pay-for-order page) is refused with an order note.
+- **WooCommerce taxes off:** the setting **Fallback tax rate (%)** (default 19 %) is the rate, and the shop's prices are read as including tax at that rate.
+- Before calling Vorgio, the plugin checks that the invoice total will equal the order total; an order that would differ by more than rounding is refused with an order note.
+- Only EUR orders are covered so far.
+
 ## Development
 
 ```bash

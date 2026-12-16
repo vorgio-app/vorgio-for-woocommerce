@@ -179,3 +179,95 @@ it('falls back to 19 % when the setting holds no percent from 0 to 100', functio
     'decimal' => [['tax_rate' => '7.7'], 7.7],
     'zero' => [['tax_rate' => '0'], 0.0],
 ]);
+
+describe('forCart', function () {
+    beforeEach(function () {
+        $GLOBALS['vorgio_wc_test_tax_rates'] = [
+            VORGIO_TEST_RATE_19 => 19.0,
+            VORGIO_TEST_RATE_7 => 7.0,
+            VORGIO_TEST_RATE_CITY => 1.5,
+        ];
+    });
+
+    it('takes the rate of a cart whose products, shipping and fees are all taxed at 19 %', function () {
+        $cart = new WC_Cart(
+            items: [
+                'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9]),
+                'b' => vorgio_test_cart_item(5.0, [VORGIO_TEST_RATE_19 => 0.95]),
+            ],
+            shippingTotal: 4.99,
+            shippingTaxes: [VORGIO_TEST_RATE_19 => 0.9481],
+            fees: [(object) ['total' => 2.5, 'tax_data' => [VORGIO_TEST_RATE_19 => 0.475]]],
+        );
+
+        expect(OrderTaxRate::forCart($cart, []))->toBe(19.0);
+    });
+
+    it('takes the rate of a cart taxed at 7 %', function () {
+        $cart = new WC_Cart(items: ['a' => vorgio_test_cart_item(20.0, [VORGIO_TEST_RATE_7 => 1.4])]);
+
+        expect(OrderTaxRate::forCart($cart, []))->toBe(7.0);
+    });
+
+    it('returns 0 for an empty cart and for one whose totals were never calculated', function () {
+        expect(OrderTaxRate::forCart(new WC_Cart(), []))->toBe(0.0)
+            ->and(OrderTaxRate::forCart(new WC_Cart(items: ['a' => ['quantity' => 1]]), []))->toBe(0.0);
+    });
+
+    it('ignores free shipping and zero-amount lines', function () {
+        $cart = new WC_Cart(
+            items: [
+                'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_7 => 0.7]),
+                'free' => vorgio_test_cart_item(0.0),
+            ],
+            shippingTotal: 0.0,
+        );
+
+        expect(OrderTaxRate::forCart($cart, []))->toBe(7.0);
+    });
+
+    it('finds no single rate for a cart taxed at 7 % and 19 %', function () {
+        $cart = new WC_Cart(items: [
+            'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9]),
+            'b' => vorgio_test_cart_item(20.0, [VORGIO_TEST_RATE_7 => 1.4]),
+        ]);
+
+        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
+    });
+
+    it('finds no single rate for 19 % products with untaxed shipping', function () {
+        $cart = new WC_Cart(
+            items: ['a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9])],
+            shippingTotal: 4.99,
+        );
+
+        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
+    });
+
+    it('finds no single rate for a 19 % cart with a 7 % fee', function () {
+        $cart = new WC_Cart(
+            items: ['a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9])],
+            fees: [(object) ['total' => 2.0, 'tax_data' => [VORGIO_TEST_RATE_7 => 0.14]]],
+        );
+
+        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
+    });
+
+    it('finds no single rate for a cart line taxed with two rate ids', function () {
+        $cart = new WC_Cart(items: [
+            'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9, VORGIO_TEST_RATE_CITY => 0.15]),
+        ]);
+
+        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
+    });
+
+    it('takes the configured rate while WooCommerce taxes are off, whatever the cart computed', function () {
+        $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
+        $cart = new WC_Cart(items: [
+            'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9]),
+            'b' => vorgio_test_cart_item(20.0, [VORGIO_TEST_RATE_7 => 1.4]),
+        ]);
+
+        expect(OrderTaxRate::forCart($cart, ['tax_rate' => '7']))->toBe(7.0);
+    });
+});

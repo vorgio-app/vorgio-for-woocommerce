@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Vorgio\WooCommerce\Checkout;
 
+use WC_Cart;
 use WC_Order;
 use WC_Order_Item_Fee;
 use WC_Order_Item_Product;
 use WC_Order_Item_Shipping;
 use WC_Order_Item_Tax;
+use WC_Tax;
 
 /**
  * The one tax rate a Vorgio invoice for an order carries.
@@ -52,35 +54,40 @@ final class OrderTaxRate
         }
 
         $percents = self::ratePercents($order);
-        /** @var array<string, float> $rates Distinct rates seen, keyed by their rounded percent. */
-        $rates = [];
 
-        foreach (self::lineTaxes($order) as [$amount, $taxes]) {
-            if ((int) round($amount * 100) === 0) {
-                continue;
-            }
+        return self::commonRate(
+            self::lineTaxes($order),
+            static fn (int $rateId): ?float => $percents[$rateId] ?? null,
+        );
+    }
 
-            $rateIds = array_keys(array_filter($taxes, static fn ($tax): bool => (string) $tax !== ''));
-            if (count($rateIds) > 1) {
-                return null;
-            }
-
-            $rate = 0.0;
-            if ($rateIds !== []) {
-                $rate = $percents[(int) $rateIds[0]] ?? null;
-                if ($rate === null) {
-                    return null;
-                }
-            }
-
-            $rates[(string) round($rate, self::PERCENT_PRECISION)] = $rate;
+    /**
+     * The rate in percent a cart's order would be invoiced at, or null when
+     * the cart mixes rates — decided like {@see self::forOrder()}, from the
+     * taxes the cart last computed. Products count by their pre-discount
+     * subtotal, shipping by its total over all packages, fees by their
+     * total. The percent of a rate id comes from the live tax table
+     * (`WC_Tax::get_rate_percent_value()`), since a cart has no tax items
+     * yet. A cart whose totals were never calculated carries no taxes and
+     * counts as untaxed.
+     *
+     * @param  array<string, mixed>  $settings  Gateway settings array.
+     */
+    public static function forCart(WC_Cart $cart, array $settings): ?float
+    {
+        if (! wc_tax_enabled()) {
+            return self::fallback($settings);
         }
 
-        if (count($rates) > 1) {
-            return null;
-        }
+        /** @var array<int, float> $percents Rate percents looked up so far, by rate id. */
+        $percents = [];
 
-        return $rates === [] ? 0.0 : (float) reset($rates);
+        return self::commonRate(
+            self::cartLineTaxes($cart),
+            static function (int $rateId) use (&$percents): float {
+                return $percents[$rateId] ??= (float) WC_Tax::get_rate_percent_value($rateId);
+            },
+        );
     }
 
     /**
@@ -113,6 +120,76 @@ final class OrderTaxRate
         }
 
         return (float) $percent;
+    }
+
+    /**
+     * The one rate all lines share (0 when none adds to the total), or null:
+     * lines on different rates, a line with more than one rate id, or a
+     * rate id `$percentOf` knows no percent for.
+     *
+     * @param  list<array{0: float, 1: array<int|string, mixed>}>  $lines  `[amount, taxes by rate id]` per line.
+     * @param  callable(int): ?float  $percentOf  A rate id's percent, null when unknown.
+     */
+    private static function commonRate(array $lines, callable $percentOf): ?float
+    {
+        /** @var array<string, float> $rates Distinct rates seen, keyed by their rounded percent. */
+        $rates = [];
+
+        foreach ($lines as [$amount, $taxes]) {
+            if ((int) round($amount * 100) === 0) {
+                continue;
+            }
+
+            $rateIds = array_keys(array_filter($taxes, static fn ($tax): bool => (string) $tax !== ''));
+            if (count($rateIds) > 1) {
+                return null;
+            }
+
+            $rate = 0.0;
+            if ($rateIds !== []) {
+                $rate = $percentOf((int) $rateIds[0]);
+                if ($rate === null) {
+                    return null;
+                }
+            }
+
+            $rates[(string) round($rate, self::PERCENT_PRECISION)] = $rate;
+        }
+
+        if (count($rates) > 1) {
+            return null;
+        }
+
+        return $rates === [] ? 0.0 : (float) reset($rates);
+    }
+
+    /**
+     * Each line of a cart as `[amount, taxes by rate id]`: its products,
+     * its shipping (all packages as one line) and its fees.
+     *
+     * @return list<array{0: float, 1: array<int|string, mixed>}>
+     */
+    private static function cartLineTaxes(WC_Cart $cart): array
+    {
+        $lines = [];
+
+        foreach ($cart->get_cart() as $item) {
+            if (is_array($item)) {
+                $lines[] = [(float) ($item['line_subtotal'] ?? 0), self::taxesOf($item['line_tax_data'] ?? [], 'subtotal')];
+            }
+        }
+
+        $shippingTaxes = $cart->get_shipping_taxes();
+        $lines[] = [(float) $cart->get_shipping_total(), is_array($shippingTaxes) ? $shippingTaxes : []];
+
+        foreach ($cart->get_fees() as $fee) {
+            if (is_object($fee)) {
+                $feeTaxes = $fee->tax_data ?? [];
+                $lines[] = [(float) ($fee->total ?? 0), is_array($feeTaxes) ? $feeTaxes : []];
+            }
+        }
+
+        return $lines;
     }
 
     /**
