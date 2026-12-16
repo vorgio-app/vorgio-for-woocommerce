@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\RequestInterface;
 use Vorgio\Support\RetryPolicy;
 use Vorgio\VorgioClient;
+use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Gateway;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
@@ -124,4 +127,63 @@ function vorgio_test_idempotency_key(ArrayObject $history, int $index): string
 function vorgio_test_note_texts(WC_OrderStub $order): array
 {
     return array_map(static fn (array $note): string => (string) $note['fn'], $order->get_notes());
+}
+
+/**
+ * A first attempt that never gets an answer: the SDK's four tries (one plus
+ * three retries) all time out, while the server may well have saved it.
+ *
+ * @return array<int, ConnectException>
+ */
+function vorgio_test_timed_out_attempt(): array
+{
+    return array_map(
+        static fn (): ConnectException => new ConnectException(
+            'cURL error 28: Operation timed out after 30001 milliseconds',
+            new Request('POST', 'https://vorgio.app/api/v1/checkouts'),
+        ),
+        range(1, 4),
+    );
+}
+
+/**
+ * The API's answer to a known `Idempotency-Key` sent with a different body
+ * (`App\Exceptions\Handler`, problem type `idempotency-key-conflict`).
+ */
+function vorgio_test_idempotency_conflict(): Response
+{
+    return vorgio_test_problem(409, 'Idempotency-Key conflict', 'Idempotency-Key was reused with a different request payload.');
+}
+
+/**
+ * The order's meta as it stood at its last save(), so a test sees what was persisted.
+ *
+ * @return array<string, string>
+ */
+function vorgio_test_last_saved_meta(WC_OrderStub $order): array
+{
+    $saved = $order->get_saved_meta();
+
+    return $saved === [] ? [] : $saved[array_key_last($saved)];
+}
+
+/**
+ * Runs a timed-out first attempt and a retry with a changed billing address
+ * whose 409 is resolved by the replay, i.e. a takeover of invoice 2026-0042.
+ */
+function vorgio_test_take_over(int $orderId): WC_OrderStub
+{
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created()->withHeader('Idempotency-Replay', 'true'),
+    ]);
+
+    $order = vorgio_test_checkout_order($orderId);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $order->set_billing_address_1('Side Street 2');
+    expect($handler->handle($order))->toBeTrue();
+
+    return $order;
 }

@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Psr\Http\Message\RequestInterface;
 use Vorgio\Support\OperationDerivation;
 use Vorgio\Util\Uuid;
 use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Checkout\OrphanReconciler;
+use Vorgio\WooCommerce\Gateway;
 use Vorgio\WooCommerce\Tests\Stubs\WC_OrderItemStub;
+use Vorgio\WooCommerce\Webhook\WebhookController;
 
 it('stores the invoice from the data envelope and moves the order to on-hold', function () {
     $history = vorgio_test_mock_sdk([
@@ -296,36 +296,26 @@ it('stores no invoice url when the response has none', function (array $invoiceE
     'url null (team deleted)' => [['url' => null]],
 ]);
 
-/**
- * A first attempt that never gets an answer: the SDK's four tries (one plus
- * three retries) all time out, while the server may well have saved it.
- *
- * @return array<int, ConnectException>
- */
-function vorgio_test_timed_out_attempt(): array
-{
-    return array_map(
-        static fn (): ConnectException => new ConnectException(
-            'cURL error 28: Operation timed out after 30001 milliseconds',
-            new Request('POST', 'https://vorgio.app/api/v1/checkouts'),
-        ),
-        range(1, 4),
-    );
-}
-
-/**
- * The API's answer to a known `Idempotency-Key` sent with a different body
- * (`App\Exceptions\Handler`, problem type `idempotency-key-conflict`).
- */
-function vorgio_test_idempotency_conflict(): Response
-{
-    return vorgio_test_problem(409, 'Idempotency-Key conflict', 'Idempotency-Key was reused with a different request payload.');
-}
-
 const VORGIO_TEST_REPLAY_NOTE = 'This order took over the Vorgio invoice of an earlier checkout attempt. '
-    .'The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it.';
+    .'The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it. '
+    .'If an earlier note called invoice 2026-0042 not this order\'s invoice, that note is outdated: the order holds it now.';
+
+const VORGIO_TEST_TAKEOVER_SENT_NOTE = 'Vorgio invoice 2026-0042 was sent with an earlier checkout attempt.';
+
+/**
+ * Settings with the fulfilment trigger `$trigger` and the status the trigger
+ * moves an order to.
+ */
+function vorgio_test_trigger_settings(string $trigger, string $statusAfterTrigger = 'processing'): void
+{
+    vorgio_test_set_settings([
+        'fulfilment_trigger' => $trigger,
+        'order_status_after_trigger' => $statusAfterTrigger,
+    ]);
+}
 
 it('replays the stored first payload when a retry with a changed billing address hits an idempotency conflict', function () {
+    vorgio_test_trigger_settings(Gateway::TRIGGER_INVOICE_PAID);
     $history = vorgio_test_mock_sdk([
         ...vorgio_test_timed_out_attempt(),
         vorgio_test_idempotency_conflict(),
@@ -355,9 +345,10 @@ it('replays the stored first payload when a retry with a changed billing address
         ->toBe('https://vorgio.app/acme/invoices/0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_ERROR))->toBe('')
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('')
-        ->and(array_slice($notes, -2))->toBe([
+        ->and(array_slice($notes, -3))->toBe([
             'Vorgio invoice 2026-0042 issued and queued for delivery.',
             VORGIO_TEST_REPLAY_NOTE,
+            VORGIO_TEST_TAKEOVER_SENT_NOTE,
         ])
         ->and($history)->toHaveCount(6)
         ->and($retryBody)->toContain('Side Street 2')
@@ -527,7 +518,7 @@ it('logs no customer data from the payload while replaying it', function () {
 
     $logged = implode("\n", array_column($GLOBALS['vorgio_wc_test_logs'], 'message'));
 
-    expect($order->get_status())->toBe('on-hold')
+    expect($order->get_status())->toBe('processing')
         ->and($logged)->toContain('Checkout succeeded.')
         ->and($logged)->toContain('"replayed":true');
 
@@ -563,7 +554,7 @@ it('replays the latest attempt, not one the app refused, after a validation erro
     $secondBody = (string) $history[1]['request']->getBody();
 
     expect($issued)->toBeTrue()
-        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_status())->toBe('processing')
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
         ->and($history)->toHaveCount(7)
         ->and($secondBody)->toContain('Fixed Street 1')
@@ -759,3 +750,42 @@ it('clears the in-flight mark when the checkout fails', function (array $answers
     '422 validation error' => fn () => [vorgio_test_problem(422, 'Validation failed', 'The client.email field is required.')],
     'answer without an invoice id' => fn () => [new Response(201, ['Content-Type' => 'application/json'], json_encode(['data' => ['invoice' => []]], JSON_THROW_ON_ERROR))],
 ]);
+
+it('moves a takeover on to the configured status when the fulfilment trigger is invoice.sent', function () {
+    vorgio_test_trigger_settings(Gateway::TRIGGER_INVOICE_SENT, 'completed');
+
+    $order = vorgio_test_take_over(560);
+
+    expect($order->get_status())->toBe('completed')
+        ->and($order->is_paid())->toBeFalse()
+        ->and(array_slice(vorgio_test_note_texts($order), -3))->toBe([
+            'Vorgio invoice 2026-0042 issued and queued for delivery.',
+            VORGIO_TEST_REPLAY_NOTE,
+            VORGIO_TEST_TAKEOVER_SENT_NOTE,
+        ])
+        ->and($order->get_meta(WebhookController::META_SENT_APPLIED_INVOICE))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and(vorgio_test_last_saved_meta($order)[WebhookController::META_SENT_APPLIED_INVOICE] ?? null)
+        ->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b');
+});
+
+it('keeps a takeover on-hold when the fulfilment trigger is invoice.paid', function () {
+    vorgio_test_trigger_settings(Gateway::TRIGGER_INVOICE_PAID);
+
+    $order = vorgio_test_take_over(561);
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($order->is_paid())->toBeFalse()
+        ->and(array_slice(vorgio_test_note_texts($order), -1))->toBe([VORGIO_TEST_TAKEOVER_SENT_NOTE]);
+});
+
+it('leaves a checkout without a takeover on-hold with trigger invoice.sent', function () {
+    vorgio_test_trigger_settings(Gateway::TRIGGER_INVOICE_SENT);
+    vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+
+    $order = vorgio_test_checkout_order(562);
+
+    expect((new CheckoutHandler())->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and(vorgio_test_note_texts($order))->toBe(['Vorgio invoice 2026-0042 issued and queued for delivery.'])
+        ->and($order->get_meta(WebhookController::META_SENT_APPLIED_INVOICE))->toBe('');
+});

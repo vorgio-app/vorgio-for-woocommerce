@@ -710,3 +710,80 @@ Goal: all preset references in prezet EN/DE (01, 02, 08, 10, 12, plus 13, 15 alo
 ## Step 7 — approved (2026-12-16)
 
 snagio: ticked
+commit: 7b715ab
+
+## Step 8 — started (2026-12-16)
+
+base_sha: 7b715ab21ecdcbdfae93f2d476f2dfb35295ca66
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+
+## Step 8 — implemented (2026-12-16)
+
+base_sha: 7b715ab21ecdcbdfae93f2d476f2dfb35295ca66
+
+### Changed
+- `src/Webhook/WebhookController.php` — trigger rules extracted into `applyInvoiceSent()` (+ `statusAfterTrigger()`), used by the webhook and by the new public `applyTakenOverInvoiceSent()`; the latter also sets order meta `META_SENT_APPLIED_INVOICE` (`_vorgio_sent_applied_invoice`) = invoice id. `onInvoiceSent()` for an invoice carrying that mark records the event, backfills the url, deletes the mark and applies nothing else (one-shot: a later resend applies as today).
+- `src/Checkout/CheckoutHandler.php` — new `applyTakeover()`: after a successful replay, the takeover note gains "An earlier note calling invoice %s not this order's invoice is outdated: the order holds it now." and the sent status is applied through `WebhookController::applyTakenOverInvoiceSent()` with the note "Vorgio invoice %s was sent with an earlier checkout attempt.". Runs after `update_status('on-hold')`, before the one final save; no `payment_complete()`.
+- `tests/Pest.php` — `vorgio_test_timed_out_attempt()`, `vorgio_test_idempotency_conflict()` (moved from CheckoutHandlerTest), `vorgio_test_last_saved_meta()` (moved from WebhookControllerTest) and new `vorgio_test_take_over()`, so both test files can drive a takeover.
+- `tests/Unit/CheckoutHandlerTest.php` — new: takeover with trigger invoice.sent reaches the configured status (completed, unpaid, mark persisted); with invoice.paid stays on-hold with the sent note; a normal checkout with trigger invoice.sent stays on-hold without mark. Updated: main replay test pins trigger invoice.paid and expects the 3 notes; two takeover tests relying on the default trigger (invoice.sent) now expect `processing`.
+- `tests/Unit/WebhookControllerTest.php` — new: the following invoice.sent for a taken-over invoice changes nothing (merchant-completed order stays completed, no note, mark deleted in the save, url backfilled); the Step 6 review scenario end to end (foreign note on the failed order, retry takes over → processing, redelivery changes nothing); a later resend (new event id) with trigger invoice.paid is noted again.
+- `readme.txt` — Unreleased takeover line extended.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php → Tests: 49 passed (238 assertions)
+vendor/bin/pest tests/Unit/WebhookControllerTest.php → Tests: 29 passed (110 assertions)
+composer stan → [OK] No errors
+composer lint → {"files":[]} (clean)
+vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/GatewayTest.php → Tests: 28 passed (141 assertions)  (they load the changed tests/Pest.php)
+```
+Failing first: before the src change the new/updated tests failed (8 failed, 69 passed).
+tree: caf800a6cd2a8d313b44d26604a8aea4d0c6d2f3
+
+### Self-critique
+- The mark is one-shot and set on every takeover. When the original `invoice.sent` was already noted as foreign before the retry (the review's scenario), no further original event comes, so the mark lingers until the next `invoice.sent` for that invoice (a manual resend), which it swallows: no "confirmed sent" note and no status re-apply for that one resend. Rejected the fix (track foreign-sent invoice ids in the foreign handler and skip the mark then) as extra state for an edge of an edge; re-applying the status on a resend is arguably unwanted anyway (it can move a completed order back to processing, as today).
+- Rejected making every `invoice.sent` idempotent per invoice: it would change today's resend behaviour and break the existing "21 notes" / "no event id" tests.
+- At checkout the order now goes pending → on-hold → configured status within one request: WooCommerce sends the on-hold and then the processing mail at once (plan Risk). In real WC a transition to processing/completed sets `date_paid` via `maybe_set_date_paid` — same as the webhook path today; `payment_complete()` is not called, `is_paid()` stays false in the stub.
+- `process_payment()` only returns `success` + redirect after `handle()`; nothing in the gateway sets on-hold afterwards, so the status set in `handle()` stands.
+- Least sure: the sent note asserts the invoice "was sent" with the earlier attempt, per the Decision ("the checkout always sends the invoice"); if the earlier attempt's mail were still queued, the order moves on before the mail leaves.
+
+### Pressure-test questions for the reviewer
+1. Does any path between `handle()` returning true and the thank-you page (classic `WC_Checkout::process_order_payment`, Store API `process_payment` result handling) touch the order status again?
+2. Is a lingering one-shot mark (original event already noted as foreign) acceptable, or should the takeover skip the mark when the foreign handler already saw `invoice.sent` for that invoice?
+3. The in-flight 409 path: an event deferred during the retry is redelivered after the takeover and consumed by the mark — covered by "applies nothing more…", but no test drives the 409 itself in combination.
+
+## Step 8 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `src/Checkout/CheckoutHandler.php:210` (+ `tests/Unit/CheckoutHandlerTest.php:301` constant) — the takeover note stated "An earlier note calling invoice %s not this order's invoice is outdated" on every takeover, also when no such note was ever written; now conditional: "If an earlier note called invoice %s not this order's invoice, that note is outdated: the order holds it now." — `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php` → 78 passed (348 assertions); `composer lint` clean; `composer stan` [OK] No errors
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal and every bullet (invoice_sent trigger → configured status via the shared `applyInvoiceSent()`, no copy of the trigger rules; invoice_paid → stays on-hold with a note; following `invoice.sent` changes nothing; non-takeover unchanged; note addition; readme Unreleased line) · tree MATCH; ran `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php` → 78 passed, `composer stan` → [OK] No errors, `composer lint` → clean (before and after the review fix) · Non-negotiables (one invoice per order, idempotent webhooks, i18n with translators comments, CRUD API only, no PII in logs), Framework correctness, Tests & hygiene · self-critique verified: `Gateway::process_payment()` (src/Gateway.php:177) returns only success+redirect after `handle()`; no `payment_complete()` in the takeover path; status set before the single final save · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. No. The plugin's `process_payment()` returns `['result' => 'success', 'redirect' => …]` and nothing else. WooCommerce's classic `WC_Checkout::process_order_payment()` only runs the `woocommerce_payment_successful_result` filter and redirects / sends the JSON; the Store API's `process_legacy_payment()` maps the gateway result onto the `PaymentResult` (status, redirect) and only acts on the order status for a failure. The pending status both paths set comes before `process_payment()`. The shipped php-stubs carry no method bodies, so this rests on WooCommerce's source, not on vendor code in this repo; block checkout belongs to its own open issue.
+2. Acceptable. The lingering mark only swallows the next `invoice.sent` for the order's own invoice. The event still gets recorded and its url backfilled; only the "confirmed sent" note and a status re-apply drop out. That fits the step's rule that a later `invoice.sent` for the now-own invoice adds no second note or status change, and a status re-apply could even move a completed order back. Tracking the foreign-sent invoice ids would add state for no merchant-visible gain.
+3. Covered by construction. A deferred (409) event carries an event id the order has not recorded. After the takeover, its redelivery runs the same branch that "applies nothing more on the invoice.sent of an invoice whose takeover applied it" drives: the stored id matches, so `onInvoiceSent()` consumes the mark. The 409 deferral itself is pinned by Step 6's tests. A combined test would add no new branch.
+
+## Step 8 — approved (2026-12-16)
+
+snagio: ticked

@@ -43,6 +43,11 @@ use WP_REST_Server;
  * While a checkout of the order is still waiting for its answer, an event
  * for an order without a stored invoice id is answered with a 409, so
  * Vorgio delivers it again once the answer stored the id.
+ *
+ * A checkout that takes over the invoice of an earlier attempt applies
+ * that invoice's `invoice.sent` itself ({@see self::applyTakenOverInvoiceSent()}):
+ * the event may have reached the order before, as a foreign invoice. The
+ * first `invoice.sent` for that invoice afterwards then changes nothing more.
  */
 final class WebhookController
 {
@@ -51,6 +56,14 @@ final class WebhookController
      * the order, as a JSON list, oldest first.
      */
     public const META_HANDLED_EVENTS = '_vorgio_webhook_events';
+
+    /**
+     * Order meta holding the id of an invoice whose `invoice.sent` a checkout
+     * takeover already applied. The first `invoice.sent` for that invoice
+     * deletes it and applies nothing else; later ones (a resend) apply as
+     * usual.
+     */
+    public const META_SENT_APPLIED_INVOICE = '_vorgio_sent_applied_invoice';
 
     /**
      * How many handled event ids an order keeps, so the list stays bounded.
@@ -181,16 +194,13 @@ final class WebhookController
             return null;
         }
 
-        $trigger = (string) ($settings['fulfilment_trigger'] ?? Gateway::TRIGGER_INVOICE_SENT);
-        $statusAfterTrigger = (string) ($settings['order_status_after_trigger'] ?? 'processing');
-
         switch ($event->type) {
             case 'invoice.sent':
-                $this->onInvoiceSent($order, $event, $trigger, $statusAfterTrigger);
+                $this->onInvoiceSent($order, $event, $settings);
                 break;
 
             case 'invoice.paid':
-                $this->onInvoicePaid($order, $event, $statusAfterTrigger);
+                $this->onInvoicePaid($order, $event, self::statusAfterTrigger($settings));
                 break;
         }
 
@@ -236,27 +246,78 @@ final class WebhookController
         ]);
     }
 
-    private function onInvoiceSent(
-        WC_Order $order,
-        WebhookEvent $event,
-        string $trigger,
-        string $statusAfterTrigger,
-    ): void {
+    /**
+     * @param  array<string, mixed>  $settings
+     */
+    private function onInvoiceSent(WC_Order $order, WebhookEvent $event, array $settings): void
+    {
         $this->recordHandled($order, $event);
         $this->storeInvoiceUrl($order, $event);
+
+        $invoiceId = (string) ($this->invoiceData($event)['id'] ?? '');
+        if ($invoiceId === (string) $order->get_meta(self::META_SENT_APPLIED_INVOICE)) {
+            // A checkout takeover applied this invoice's sending already.
+            $order->delete_meta_data(self::META_SENT_APPLIED_INVOICE);
+            $order->save();
+
+            Logger::info('Webhook applied nothing: the checkout takeover applied the invoice\'s sending.', [
+                'event_id' => $event->id,
+                'event_type' => $event->type,
+                'order_id' => $order->get_id(),
+            ]);
+
+            return;
+        }
 
         $invoiceNumber = $this->invoiceNumber($event);
         $note = $invoiceNumber !== ''
             ? sprintf(__('Vorgio confirmed invoice %s was sent.', 'vorgio-for-woocommerce'), $invoiceNumber)
             : __('Vorgio confirmed the invoice was sent.', 'vorgio-for-woocommerce');
 
+        self::applyInvoiceSent($order, $note, $settings);
+
+        $order->save();
+    }
+
+    /**
+     * Applies the sending of the invoice of an earlier checkout attempt that
+     * `$order` took over: its `invoice.sent` may have reached the order before
+     * the takeover and been noted as a foreign invoice. Marks the invoice, so
+     * the first `invoice.sent` for it afterwards changes nothing more. Called
+     * by {@see CheckoutHandler}; the caller saves the order.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    public static function applyTakenOverInvoiceSent(WC_Order $order, string $invoiceId, string $note, array $settings): void
+    {
+        $order->update_meta_data(self::META_SENT_APPLIED_INVOICE, $invoiceId);
+        self::applyInvoiceSent($order, $note, $settings);
+    }
+
+    /**
+     * What a sent invoice does to its order: with the fulfilment trigger
+     * `invoice.sent`, the order moves to the configured status with `$note`;
+     * with any other trigger it only gets `$note`. Never marks the order
+     * paid. The caller saves the order.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    private static function applyInvoiceSent(WC_Order $order, string $note, array $settings): void
+    {
+        $trigger = (string) ($settings['fulfilment_trigger'] ?? Gateway::TRIGGER_INVOICE_SENT);
         if ($trigger === Gateway::TRIGGER_INVOICE_SENT) {
-            $order->update_status($statusAfterTrigger, $note);
+            $order->update_status(self::statusAfterTrigger($settings), $note);
         } else {
             $order->add_order_note($note);
         }
+    }
 
-        $order->save();
+    /**
+     * @param  array<string, mixed>  $settings
+     */
+    private static function statusAfterTrigger(array $settings): string
+    {
+        return (string) ($settings['order_status_after_trigger'] ?? 'processing');
     }
 
     private function onInvoicePaid(WC_Order $order, WebhookEvent $event, string $statusAfterTrigger): void

@@ -168,7 +168,7 @@
 - **Risks:** none.
 - **Walkthrough:** none
 
-### Step 8 — Plugin: a takeover applies the invoice-sent status the ignored webhook missed — ⬜ todo
+### Step 8 — Plugin: a takeover applies the invoice-sent status the ignored webhook missed — ✅ done
 
 - **Goal:** the Step 6 review finding (latest `Decision`).
   - When a retry takes over an earlier attempt's invoice (the 409 replay succeeds), `CheckoutHandler` applies what the `invoice.sent` webhook would have done for the order, through the same code the webhook uses (extract a shared method; no copy of the trigger rules). So with fulfilment trigger `invoice_sent` the order moves on as configured.

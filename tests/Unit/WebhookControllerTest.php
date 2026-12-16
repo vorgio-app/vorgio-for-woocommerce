@@ -219,18 +219,6 @@ function vorgio_test_invoice_url_writes(WC_OrderStub $order): array
     ));
 }
 
-/**
- * The order's meta as it stood at its last save(), so a test sees what was persisted.
- *
- * @return array<string, string>
- */
-function vorgio_test_last_saved_meta(WC_OrderStub $order): array
-{
-    $saved = $order->get_saved_meta();
-
-    return $saved === [] ? [] : $saved[array_key_last($saved)];
-}
-
 it('backfills the invoice url on invoice.sent without an extra status change or note', function () {
     $order = vorgio_test_make_order(310);
 
@@ -613,4 +601,87 @@ it('ignores an unhandled event type for an order without notes', function () {
     expect($response->get_status())->toBe(200)
         ->and($order->get_notes())->toBe([])
         ->and($order->get_saved_meta())->toBe([]);
+});
+
+const VORGIO_TEST_TAKEN_OVER_INVOICE_ID = '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b';
+
+it('applies nothing more on the invoice.sent of an invoice whose takeover applied it', function () {
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $order = vorgio_test_take_over(340);
+    // The merchant ships the order before the event arrives.
+    $order->update_status('completed');
+    $notesBefore = $order->get_notes();
+
+    $payload = vorgio_test_event_payload('invoice.sent', 340, VORGIO_TEST_TAKEN_OVER_INVOICE_ID, '2026-0042');
+    $response = (new WebhookController())->handle(vorgio_test_webhook_request($payload));
+
+    expect($response->get_status())->toBe(200)
+        ->and($order->get_status())->toBe('completed')
+        ->and($order->get_notes())->toBe($notesBefore)
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('https://vorgio.app/acme/invoices/'.VORGIO_TEST_TAKEN_OVER_INVOICE_ID)
+        ->and($order->get_meta(WebhookController::META_SENT_APPLIED_INVOICE))->toBe('')
+        ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.sent'])
+        ->and(vorgio_test_last_saved_meta($order))->not->toHaveKey(WebhookController::META_SENT_APPLIED_INVOICE);
+});
+
+it('moves an order on whose retry took over an invoice the order had noted as foreign', function () {
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created()->withHeader('Idempotency-Replay', 'true'),
+    ]);
+
+    $order = vorgio_test_checkout_order(342);
+    $handler = new CheckoutHandler();
+    $controller = new WebhookController();
+    $payload = vorgio_test_event_payload('invoice.sent', 342, VORGIO_TEST_TAKEN_OVER_INVOICE_ID, '2026-0042');
+
+    $handler->handle($order);
+    $controller->handle(vorgio_test_webhook_request($payload));
+    $statusBeforeRetry = $order->get_status();
+
+    $order->set_billing_address_1('Side Street 2');
+    $handler->handle($order);
+    $notesAfterTakeover = $order->get_notes();
+    $controller->handle(vorgio_test_webhook_request($payload));
+
+    expect($statusBeforeRetry)->toBe('failed')
+        ->and(vorgio_test_note_texts($order))->toContain(sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.sent', '2026-0042'))
+        ->and(end($notesAfterTakeover))->toBe(['type' => 'status', 'fn' => 'Vorgio invoice 2026-0042 was sent with an earlier checkout attempt.'])
+        ->and($order->get_status())->toBe('processing')
+        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_notes())->toBe($notesAfterTakeover);
+});
+
+it('notes a later resend of a taken-over invoice again with trigger=invoice.paid', function () {
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    $order = vorgio_test_take_over(341);
+    $notesBefore = $order->get_notes();
+
+    $original = vorgio_test_event_payload('invoice.sent', 341, VORGIO_TEST_TAKEN_OVER_INVOICE_ID, '2026-0042');
+    $resend = ['id' => 'evt_test_resend'] + $original;
+    $controller = new WebhookController();
+    $controller->handle(vorgio_test_webhook_request($original));
+    $notesAfterOriginal = $order->get_notes();
+    $controller->handle(vorgio_test_webhook_request($resend));
+
+    expect($notesAfterOriginal)->toBe($notesBefore)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and(array_slice($order->get_notes(), count($notesBefore)))
+        ->toBe([['type' => 'note', 'fn' => 'Vorgio confirmed invoice 2026-0042 was sent.']]);
 });

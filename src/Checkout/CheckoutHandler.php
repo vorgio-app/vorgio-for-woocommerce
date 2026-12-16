@@ -12,6 +12,7 @@ use Vorgio\Util\Uuid;
 use Vorgio\WooCommerce\Gateway;
 use Vorgio\WooCommerce\Support\Logger;
 use Vorgio\WooCommerce\Support\SdkFactory;
+use Vorgio\WooCommerce\Webhook\WebhookController;
 use WC_Order;
 
 /**
@@ -178,8 +179,7 @@ final class CheckoutHandler
 
         $order->update_status('on-hold', $note);
         if ($replayed) {
-            // One literal: the i18n tools extract no concatenated strings.
-            $order->add_order_note(__('This order took over the Vorgio invoice of an earlier checkout attempt. The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it.', 'vorgio-for-woocommerce'));
+            $this->applyTakeover($order, $invoiceId, $invoiceNumber);
         }
         $order->save();
 
@@ -191,6 +191,35 @@ final class CheckoutHandler
         ]);
 
         return true;
+    }
+
+    /**
+     * Tells the merchant that `$order` took over an earlier attempt's invoice
+     * and applies that invoice's sending, which the checkout always triggers:
+     * its `invoice.sent` may have reached the order before as a foreign
+     * invoice and changed nothing. The caller saves the order.
+     */
+    private function applyTakeover(WC_Order $order, string $invoiceId, string $invoiceNumber): void
+    {
+        $invoiceLabel = $invoiceNumber !== '' ? $invoiceNumber : $invoiceId;
+
+        // One literal: the i18n tools extract no concatenated strings.
+        $order->add_order_note(sprintf(
+            /* translators: %s: Vorgio invoice number, or its id when it has none */
+            __('This order took over the Vorgio invoice of an earlier checkout attempt. The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it. If an earlier note called invoice %s not this order\'s invoice, that note is outdated: the order holds it now.', 'vorgio-for-woocommerce'),
+            $invoiceLabel,
+        ));
+
+        WebhookController::applyTakenOverInvoiceSent(
+            $order,
+            $invoiceId,
+            sprintf(
+                /* translators: %s: Vorgio invoice number, or its id when it has none */
+                __('Vorgio invoice %s was sent with an earlier checkout attempt.', 'vorgio-for-woocommerce'),
+                $invoiceLabel,
+            ),
+            SdkFactory::settings(),
+        );
     }
 
     /**
