@@ -1,7 +1,8 @@
 # Browser test: 01a2644f-6a33-72db-969c-1caa9f270858 — vorgio-for-woocommerce: take the tax rate from the order and refuse orders the single-rate invoice cannot represent
 
 **Date:** 2026-12-16 · **Branch:** main · **Base URL:** http://localhost:8080
-**Re-run (2026-12-16, after step 5):** TC-6 — blocked last run; TC-2, TC-3, TC-4 — classic checkout availability changed in step 5 (`Gateway::is_available()`); TC-5 — `CheckoutHandler::handle()` changed in step 5; TC-7 — new, **derived** from the issue's out-of-scope note on non-EUR orders that step 5 implemented. TC-1 — gateway settings untouched by step 5, carried from 2026-12-16.
+**Re-run (2026-12-16, after step 6):** TC-6 — blocked last run. Step 6 changed only `scoper.inc.php` and `tests/Unit/ScoperConfigTest.php` (release build config, no browser surface; wp-env runs the unscoped checkout), so TC-1 to TC-5 and TC-7 are carried from the previous run.
+**Previous re-run (2026-12-16, after step 5):** TC-6 — blocked last run; TC-2, TC-3, TC-4 — classic checkout availability changed in step 5 (`Gateway::is_available()`); TC-5 — `CheckoutHandler::handle()` changed in step 5; TC-7 — new, **derived** from the issue's out-of-scope note on non-EUR orders that step 5 implemented. TC-1 — gateway settings untouched by step 5, carried from 2026-12-16.
 **AC source:** plan + snapshot 2026-12-16. The three criteria are about the unit tests and the docs; the cases below test their browser-visible outcomes (gateway offered or hidden, refusal of a mixed order, settings wording, invoice total) — every case maps to a criterion, none adds one.
 
 ## Preconditions
@@ -90,7 +91,7 @@
 2. Expect: order received page; the order's "Vorgio invoice" panel shows an invoice; the invoice total in the app equals the order total (23,79 € incl. 19 %).
 
 **Expected:** invoice total = order total.
-**Evidence:** re-run: app served locally on :8000; order #44 (19 %, €23,79) passed the plugin's total check and reached POST /api/v1/checkouts, which answered "Quota exceeded: clients quota exceeded on the free plan (22 / 10 used). (402)" → order Failed, no invoice to compare. App data not altered (.playwright-mcp/01a2644f-tc-6-order.png)
+**Evidence:** re-run after step 6: taxes on via admin UI, guest checkout €19,99 + MwSt. 19 % €3,80 = €23,79, methods ["vorgio"]; order #45 passed the plugin's total check, POST /api/v1/checkouts answered "Quota exceeded: clients quota exceeded on the free plan (22 / 10 used). (402)" → generic notice, order Failed, no invoice to compare; app data not altered; taxes turned off again (.playwright-mcp/01a2644f-tc-6-order-rerun2.png). Earlier run: order #44, same 402.
 
 ---
 

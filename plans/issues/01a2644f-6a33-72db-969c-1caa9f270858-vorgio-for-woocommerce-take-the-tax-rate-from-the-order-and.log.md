@@ -604,3 +604,31 @@ Goal: `exclude-classes` has exact `WC_Cart`, `WC_Order_Item_Tax`, `WC_Tax`; `exc
 ## Step 6 — approved (2026-12-16)
 
 snagio: ticked
+commit: 3735fd7
+
+## Browser test (2026-12-16)
+
+- **Result:** BLOCKED — TC-1 to TC-5 and TC-7 pass (carried); TC-6 (invoice total = order total) still cannot run because the local Vorgio app refuses the checkout with 402 quota exceeded
+- **Guide:** plans/issues/browser-tests/01a2644f-6a33-72db-969c-1caa9f270858-vorgio-for-woocommerce-take-the-tax-rate-from-the-order-and.md
+- **Base URL / roles:** http://localhost:8080 · guest, admin
+- **AC source:** plan + snapshot 2026-12-16 (TC-7 derived from the issue's out-of-scope note on non-EUR orders)
+- **Tested by:** Claude (Playwright MCP)
+
+Re-run after step 6: TC-6 only (blocked last run). Step 6 touched only `scoper.inc.php` and `tests/Unit/ScoperConfigTest.php` (release build config; no browser surface, wp-env runs the unscoped checkout), so every other case is carried. Shop booted with `bin/wp-env.sh up` and the app with `php artisan serve` (both stopped again). Taxes turned on through the admin UI for TC-6 and off again afterwards; order #45 is new (failed at the app's quota).
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | setting reworded as fallback rate | PASS (carried from 2026-12-16) | gateway settings untouched by step 6 |
+| TC-2 | taxes off → fallback, gateway offered | PASS (carried from 2026-12-16) | no surface changed in step 6 |
+| TC-3 | 19 % / 7 % carts offered the gateway | PASS (carried from 2026-12-16) | no surface changed in step 6 |
+| TC-4 | mixed cart: gateway hidden | PASS (carried from 2026-12-16) | no surface changed in step 6 |
+| TC-5 | mixed order refused on pay-for-order | PASS (carried from 2026-12-16) | no surface changed in step 6 |
+| TC-6 | invoice total = order total | BLOCKED | order #45 (€19,99 + 19 % €3,80 = €23,79, methods ["vorgio"]) passed the plugin's total check; app answered 402 "clients quota exceeded on the free plan (22 / 10 used)"; app data not altered |
+| TC-7 | non-EUR cart: gateway hidden (derived) | PASS (carried from 2026-12-16) | no surface changed in step 6 |
+
+### Carry forward
+- none
+
+## Full suite (2026-12-16)
+
+- **Result:** GREEN — composer test after Step 6, reported by the user

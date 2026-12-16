@@ -4,7 +4,7 @@
 - **Kind:** manual
 - **Since:** -
 
-1. Merge and deploy the app docs before or with the plugin release. The update to `prezet/content/{en,de}/integrations/payment-provider/10-woocommerce.md` is on vorgio-app branch `issue/01a2644f-6a33-72db-969c-1caa9f270858`:
+1. Deploy the app docs before or with the plugin release. The update to `prezet/content/{en,de}/integrations/payment-provider/10-woocommerce.md` is on vorgio-app `main` (commit 6ae41a4, merged in cfe49b8):
    - the setting row now reads "Fallback tax rate (%)";
    - a new section "Tax rates and currency" / "Steuersätze und Währung" covers one rate per order, taxes off, the total check and EUR only.
 2. In the release note or merchant mail, tell three groups of merchants what changes for them:
