@@ -9,6 +9,13 @@ When a customer picks **Pay by invoice (Vorgio)** at checkout, the plugin:
 3. Emails the invoice to the customer in the configured language.
 4. Moves the WC order to **on-hold** until Vorgio confirms send (and optionally payment) via webhooks.
 
+Subscribe the Vorgio webhook endpoint (`https://your-shop.example/wp-json/vorgio/v1/webhook`) to all four events the plugin handles:
+
+- `invoice.sent` — moves the order to the configured status when the fulfilment trigger is "On invoice sent"; otherwise adds an order note.
+- `invoice.paid` — marks the order paid and moves it to the configured status, unless it is already `processing` or `completed`.
+- `invoice.cancelled` — moves an order still `on-hold` or `pending` to `cancelled`; any other status only gets a private order note (no refund).
+- `invoice.reminder_sent` — adds a private order note about the payment reminder, with its pay-by date when sent. Nothing else changes.
+
 ## Development
 
 ```bash

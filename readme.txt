@@ -21,6 +21,13 @@ Vorgio for WooCommerce adds a "Pay by invoice (Vorgio)" payment method to WooCom
 
 You configure the **fulfilment trigger** — either `invoice.sent` (the merchant trusts pay-by-invoice and ships when the invoice is out) or `invoice.paid` (ships only after the invoice is marked paid in Vorgio).
 
+The webhooks change the order as follows:
+
+* `invoice.sent` moves the order to the configured status when the fulfilment trigger is "On invoice sent"; otherwise it adds an order note.
+* `invoice.paid` marks the order paid and moves it to the configured status, unless it is already `processing` or `completed`.
+* `invoice.cancelled` (the invoice was cancelled with a cancellation invoice in Vorgio) moves an order that is still `on-hold` or `pending` to `cancelled`. An order in any other status, such as `processing` or `completed`, keeps its status and only gets a private order note; refunds stay with you.
+* `invoice.reminder_sent` adds a private order note that Vorgio sent a payment reminder, with the new pay-by date when Vorgio sends one. Nothing else changes.
+
 The plugin never embeds your Vorgio API token in the browser. All API calls run server-side; the token only ever lives in `wp-config.php`-equivalent storage (the WC settings table).
 
 == Installation ==
@@ -29,7 +36,7 @@ The plugin never embeds your Vorgio API token in the browser. All API calls run 
 2. Activate **Vorgio for WooCommerce**.
 3. In **WooCommerce → Settings → Payments**, enable **Pay by invoice (Vorgio)** and click **Manage**.
 4. Paste your Vorgio API token (`act_…`) and webhook secret. Pick a fulfilment trigger and default language.
-5. In Vorgio, register a webhook endpoint pointing at `https://your-shop.example/wp-json/vorgio/v1/webhook` and subscribe to `invoice.sent` and `invoice.paid`.
+5. In Vorgio, register a webhook endpoint pointing at `https://your-shop.example/wp-json/vorgio/v1/webhook` and subscribe to `invoice.sent`, `invoice.paid`, `invoice.cancelled` and `invoice.reminder_sent`.
 
 == Frequently Asked Questions ==
 
@@ -49,6 +56,7 @@ The order is held with status `failed` and a structured note describing the erro
 
 = Unreleased =
 
+* New: the plugin handles the `invoice.cancelled` and `invoice.reminder_sent` webhooks. A cancelled invoice moves an order that is still on-hold or pending payment to cancelled; an order in any other status only gets a private order note. A payment reminder adds a private order note, with the pay-by date when Vorgio sends one. Subscribe your Vorgio webhook endpoint to both events to use this.
 * Fix: an order that stays failed after a checkout attempt whose answer was lost no longer leaves an open invoice in Vorgio. 15 minutes later the plugin looks the invoice up and cancels it, with an order note; a later retry of the order then issues a fresh invoice. Tokens without the `invoices:cancel` ability get an order note asking to cancel by hand instead.
 * Fix: a checkout retried after the first attempt timed out no longer fails when the customer changed the billing address or shipping method in between. The order takes over the invoice Vorgio already created for the first attempt, and an order note says that this invoice carries the details of that attempt. With the fulfilment trigger "On invoice sent", such an order moves on to its configured status at once, since that invoice was already sent, and the note says that an earlier "not this order's invoice" note was about this invoice; the next `invoice.sent` for it changes nothing more.
 * Fix: the Vorgio base URL now defaults to `https://vorgio.app`; an empty setting falls back to it as well. Earlier versions defaulted to a placeholder host that does not exist.

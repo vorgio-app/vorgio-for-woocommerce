@@ -51,7 +51,7 @@
 | `src/Gateway.php:22-23` trigger constants | no — fulfilment trigger choices, not event handling | — |
 | `src/Checkout/CheckoutHandler.php:199` | no — takeover of `invoice.sent` only | — |
 
-### Step 2 — Tell the merchant to subscribe to all four events, and document what they do — ⬜ todo
+### Step 2 — Tell the merchant to subscribe to all four events, and document what they do — ✅ done
 
 - **Goal:** `readme.txt` (setup step 5, a short "what the webhooks do" list if the description has room, `= Unreleased =` changelog entry), `README.md` (the flow list, line 10) and the app's `prezet/content/{en,de}/integrations/payment-provider/10-woocommerce.md` (the Webhook secret row: subscribe to `invoice.sent`, `invoice.paid`, `invoice.cancelled`, `invoice.reminder_sent`; the "Later, when Vorgio fires webhooks" list: two new bullets matching D1 and D4) say the same thing.
 - **Files:** `readme.txt`, `README.md` (this repo, one commit); `../vorgio-app/prezet/content/en/integrations/payment-provider/10-woocommerce.md`, `../vorgio-app/prezet/content/de/integrations/payment-provider/10-woocommerce.md` (vorgio-app, own commit, hash noted in the log).
