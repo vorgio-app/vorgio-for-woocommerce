@@ -123,3 +123,112 @@ Goal: every bullet of Step 1 holds in the diff (store before call unless stored 
 ## Step 1 — approved (2026-12-15)
 
 snagio: ticked
+commit: 14377cb
+
+## Browser test (2026-12-16)
+
+- **Result:** PASSED — classic checkout ends on-hold, and a retry with a changed address after a lost first answer takes over the first invoice with the note
+- **Guide:** plans/issues/browser-tests/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+- **Base URL / roles:** http://localhost:8080 · guest (classic checkout), admin (order screen); app checked through its DB (`accounting_local`)
+- **AC source:** plan + snapshot 2026-12-15 (fresh); TC-3 derived from the description
+- **Tested by:** Claude (Playwright MCP)
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | classic checkout still ends on-hold, payload meta removed | PASS | order 24 On hold, panel TEST-15 + "View in Vorgio →", payload meta empty |
+| TC-2 | lost first answer + changed billing → replay → on-hold with invoice + note | PASS | order 25 Failed (lost answer, TEST-16 already in app) → street changed → order-received/25, On hold, TEST-16, D4 note, payload meta empty, 1 invoice for order 25 in the app |
+| TC-3 | derived negative: changed amounts never take over the first invoice | PASS | cart 1→2 items: WooCommerce created order 27 (TEST-18, own amounts); order 26 stays failed without invoice; TEST-17 orphaned in the app (changed cart, not this issue's case) |
+
+Setup: the lost answer came from a temporary mu-plugin in the shop volume (hooks `vorgio_wc_sdk_client`, drops one answer after it reached the app, SDK retries off), removed afterwards. Team `studio-becker` `teams.plan` raised free → studio for the run, restored to `free`.
+
+### Carry forward
+- none
+
+## Triage (2026-12-16)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | design · `src/Checkout/CheckoutHandler.php` — the stored first payload survives a definitive refusal (422 etc.), so a later 409 replays a body the app never saved | Step 1 — implemented | fix | default: drop the stored payload on every HTTP answer the app cannot have stored under the key (any non-2xx except `409 idempotency-key-conflict`), keep it only after transport errors; also leaves no payload copy on orders that failed for good · S |
+| 2 | bug · checkout flow — a lost first answer followed by a changed cart: WooCommerce makes a new order with a new operation id, so the first order's invoice stays in Vorgio without an order (and is mailed) while the new order gets a second one | Browser test (TC-3) | file | size: needs a way to find and cancel the orphaned invoice (replay the old order's stored payload to learn its id, then `POST /v1/invoices/{id}/cancel`, or an app-side lookup), its own design and tests · M |
+
+Already done / elsewhere: tax total (owned by 01a2644f-6a33-72db-969c-1caa9f270858); link host `host.docker.internal` is the dev setup's base URL, not a defect.
+Planning signal: the plan covered the same-order retry and not the changed-cart retry, which WooCommerce turns into a new order.
+
+## Decision (2026-12-16)
+
+**Step 2 drop rule (user, 2026-12-16): C — keep on doubt.** Drop `_vorgio_checkout_payload` only after answers that prove the app's idempotency lookup ran and found no row: 422, 402, 409 `subscription-exists` and every other 4xx except 401/403/429. Keep it after 401/403/429, after every 5xx (503 maintenance and a 500 from the lookup's own query come before or inside the lookup) and after transport errors. A stale payload can only be replayed once and fail again (409), never produce a wrong invoice.
+
+**Triage answer (user, 2026-12-16): fix everything; item 2 too, after re-pricing it as L.** Steps 3–5: app metadata filter on `GET /v1/invoices`, a narrow `invoices:cancel` ability in the Shop-Checkout preset, and a plugin job that finds and cancels the orphaned invoice of an order that stayed `failed` after an unknown-outcome attempt. Replaying the old payload to find the invoice was rejected: when the first attempt never arrived it would create the invoice. Defaults: cancel rather than attach (a failed shop order has no sale), a narrow ability rather than widening the preset to `invoices:write`.
+
+## Step 2 — started (2026-12-16)
+
+base_sha: 14377cb8aea4ecee6977de39c2b53adcb67358eb
+mode: fresh
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.log.md
+dirty: plans/issues/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+dirty: plans/issues/browser-tests/01a27ad0-d703-732c-b781-28952d6e0689-vorgio-for-woocommerce-a-checkout-retry-after-a-timed-out.md
+
+## Step 2 — implemented (2026-12-16)
+
+base_sha: 14377cb8aea4ecee6977de39c2b53adcb67358eb
+
+Drop rule follows the logged Decision (2026-12-16, option C — keep on doubt), which overrides the step's first Goal bullet: 401/403/429 and every 5xx keep the payload, not drop it.
+
+### Changed
+- `src/Checkout/CheckoutHandler.php` — the `VorgioApiException` catch deletes `_vorgio_checkout_payload` when `provesNothingStored()`: a 4xx other than `409 idempotency-key-conflict` and other than `STATUSES_BEFORE_LOOKUP` (401, 403, 429). 5xx and transport errors (`VorgioException`) keep it. Never dropped after a replay was attempted (`$replayed` now set before the replay call; the conflict proved a row exists, and the stored body may be the one that matches it). The next attempt then finds no payload and stores its own body (existing `firstPayload() === null` path).
+- `src/Checkout/CheckoutHandler.php` — the three API catches (validation, rate limit, generic) folded into one catch plus `failOnApiError()` (a `match` on the subclass), so the drop decision is in one place; reasons and notes are unchanged (existing tests on 422/429/500 messages pass unchanged).
+- `tests/Unit/CheckoutHandlerTest.php` — new: 422 → fixed retry times out → changed third attempt: the 409 replays the second body; dataset dropping after 402 / 422 / 409 subscription-exists / 400 (meta empty and absent from the last save); dataset keeping after transport error / 401 / 403 / 429 / 503 retried to exhaustion; a replay refused with 402 keeps the payload. The first two failed before the fix (5 failures), the replay-refused test fails with the `! $replayed` guard removed (checked).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php → Tests:    34 passed (170 assertions)
+composer stan → [OK] No errors
+composer lint → {"about":"PHP CS Fixer 3.95.1 …","files":[], …}
+```
+tree: b8c563f6bb49555b8b62db1415e9940d34c9f30b
+
+### Self-critique
+- `composer format -- <files>` refused explicit paths (php-cs-fixer exit 16, path-mode with config paths); `composer lint` over the project is clean, so no formatting was needed.
+- SDK separation (Review hardest): `VorgioClient::dispatchWithRetry` throws plain `VorgioException` only without an HTTP response (ConnectException, RequestException without response, other GuzzleException, retries exhausted on transport); any response, 5xx after its retries included, becomes a `VorgioApiException` with `statusCode`. So "no HTTP answer" = `VorgioException` not `VorgioApiException`.
+- A transport error on an SDK retry followed by a 4xx on the next retry within one call: the 4xx came after a lookup for the same body under the same key and found no row, so dropping is still right.
+- Considered also dropping after a failed replay with a non-conflict 4xx; rejected per "keep on doubt": the conflict proved a stored row, and the kept payload can at worst be replayed once more and fail with 409.
+- Least sure: whether every 4xx except 401/403/429 really comes after the idempotency lookup in the app. Checked `../vorgio-app/routes/api.php`: the group runs `auth:sanctum, api.tenant, throttle:api`, then `api.idempotency` on `POST checkouts`; validation and quota live in the controller/FormRequest behind it. A 400 for a missing/invalid Idempotency-Key header would come from the middleware itself, but the plugin always sends a valid UUIDv7 and nothing is stored in that case either.
+
+### Pressure-test questions for the reviewer
+1. Does `api.tenant` (before `api.idempotency`) answer any 4xx other than 401/403 (e.g. 404/402 for a missing or suspended team)? If so, that answer would drop a payload whose earlier attempt may have been stored — the one case where C's "keep on doubt" could be missed.
+2. Is `$replayed = true` before the replay call safe for the success path (note + log `replayed:true` appear only when the replay returned 2xx)?
+3. Does `failOnApiError()` keep every failure note and `_vorgio_checkout_error` text byte-identical to before (422 field list, 429 Retry-After, `<message> (<status>)`)?
+
+## Step 2 — reviewed (2026-12-16)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal per the logged Decision C (overrides Goal bullet 1): drop only on 4xx ≠ 401/403/429 ≠ 409 idempotency-key-conflict, keep on 5xx and transport errors, never drop after a replay; all three required tests present (422 → timed-out fixed retry → changed third attempt replays the second body; 402 drops; transport keeps) · `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php` → 34 passed (170 assertions) (run here) · `composer stan` → [OK] No errors · `composer lint` → files: [] · conventions: Non-negotiables (one order one invoice, wrong invoice worse than none, no PII logged), Framework correctness (strict_types, WC CRUD only: `delete_meta_data` persisted by `markFailed()`'s `save()`), Tests & hygiene (Pest, real problem shape) · self-critique: SDK split (`VorgioApiException` = any HTTP answer, plain `VorgioException` = none) consistent with the 503-after-retries dataset case; re-store of the next body via the existing `firstPayload() === null` path confirmed (lines 84–88) · app checked: `request_idempotency` stores 2xx only (`Idempotency::shouldStore`), so no non-2xx ever creates a row · scope: only the step's two files · walkthrough n/a (`none`).
+
+### Answers to the pressure-test questions
+1. No. `SetApiTenant` answers only `abort(403, …)` (token not bound to a team). Middleware priority in `../vorgio-app/bootstrap/app.php` is Throttle (429) → Authenticate (401) → SetApiTenant (403) → SubstituteBindings (no route params on `POST checkouts`, so no 404) → Idempotency (400 missing key — the plugin always sends a UUIDv7; 403 no tenant). Every other 4xx comes from the controller/FormRequest after the lookup found no row. A 404/405 from a wrong base URL would also precede the lookup, but nothing can be stored at a path that does not route, so dropping is still safe. Residual race (not a defect of this step): an attempt still in flight on the server when a later attempt gets a 4xx — its row lands after the drop; the next changed attempt then fails with a plain 409 (no wrong invoice), and the orphan is what Steps 3–5 handle.
+2. Yes. `$replayed` is read at lines 164/174 only after a successful `create()`; on the success path the replay call ran either way, so the note and `replayed: true` appear exactly when the replay returned 2xx, as before. On failure the flag only gates the drop.
+3. Yes. `failOnApiError()` reproduces the three removed branches verbatim: `formatValidationErrors($e)` for `VorgioValidationException`, the same `__('Vorgio rate limit exceeded. Retry after %d seconds.', …)` with `$e->retryAfter`, and `sprintf('%s (%d)', message, statusCode)` otherwise; the `match (true)` order puts both subclasses before the default, and all go through the unchanged `markFailed()`. The pre-existing 422/429/500 message tests pass unchanged.
+
+## Step 2 — approved (2026-12-16)
+
+snagio: ticked

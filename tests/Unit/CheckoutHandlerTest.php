@@ -534,3 +534,97 @@ it('logs no customer data from the payload while replaying it', function () {
         expect($logged)->not->toContain($personal);
     }
 });
+
+it('replays the latest attempt, not one the app refused, after a validation error and a timeout', function () {
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_problem(422, 'Validation failed', 'The client.address_line1 field is invalid.', [
+            'errors' => ['client.address_line1' => ['The client.address_line1 field is invalid.']],
+        ]),
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created()->withHeader('Idempotency-Replay', 'true'),
+    ]);
+
+    $order = vorgio_test_checkout_order(540);
+    $handler = new CheckoutHandler();
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('');
+
+    // The customer fixes the address; the server saves it, the answer is lost.
+    $order->set_billing_address_1('Fixed Street 1');
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toContain('Fixed Street 1');
+
+    $order->set_billing_address_1('Side Street 2');
+    $issued = $handler->handle($order);
+
+    $secondBody = (string) $history[1]['request']->getBody();
+
+    expect($issued)->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($history)->toHaveCount(7)
+        ->and($secondBody)->toContain('Fixed Street 1')
+        ->and((string) $history[5]['request']->getBody())->toContain('Side Street 2')
+        ->and((string) $history[6]['request']->getBody())->toBe($secondBody);
+});
+
+it('drops the stored payload after an answer that proves the app stored nothing under the key', function (Response $answer) {
+    vorgio_test_mock_sdk([$answer]);
+
+    $order = vorgio_test_checkout_order(541);
+
+    expect((new CheckoutHandler())->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('')
+        ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())])
+        ->not->toHaveKey(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+})->with([
+    '402 quota' => fn () => vorgio_test_problem(402, 'Quota exceeded', 'The monthly invoice quota is used up.'),
+    '422 validation' => fn () => vorgio_test_problem(422, 'Validation failed', 'The client.email field is required.', [
+        'errors' => ['client.email' => ['The client.email field is required.']],
+    ]),
+    '409 subscription exists' => fn () => vorgio_test_problem(409, 'Subscription exists', 'The client already has a running subscription.'),
+    '400 bad request' => fn () => vorgio_test_problem(400, 'Bad Request', 'The request body is not valid JSON.'),
+]);
+
+it('keeps the stored payload when the outcome under the key is unknown', function (array $answers) {
+    vorgio_test_mock_sdk($answers);
+
+    $order = vorgio_test_checkout_order(542);
+
+    expect((new CheckoutHandler())->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and(json_decode((string) $order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD), true)['operation_id'] ?? null)
+        ->toBe($order->get_meta(CheckoutHandler::META_OPERATION_ID));
+})->with([
+    'transport error' => fn () => vorgio_test_timed_out_attempt(),
+    '401 unauthenticated' => fn () => [vorgio_test_problem(401, 'Unauthenticated', 'The API token is invalid.')],
+    '403 forbidden' => fn () => [vorgio_test_problem(403, 'Forbidden', 'The token lacks the checkouts:write ability.')],
+    '429 rate limited' => fn () => [vorgio_test_problem(429, 'Too Many Requests', 'Rate limit exceeded.', [], ['Retry-After' => '42'])],
+    '503 after the SDK retries' => fn () => array_map(
+        static fn (): Response => vorgio_test_problem(503, 'Service Unavailable', 'Down for maintenance.'),
+        range(1, 4),
+    ),
+]);
+
+it('keeps the stored payload when the replay itself is refused with a 4xx', function () {
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_problem(402, 'Quota exceeded', 'The monthly invoice quota is used up.'),
+    ]);
+
+    $order = vorgio_test_checkout_order(543);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $stored = $order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+    $order->set_billing_address_1('Side Street 2');
+
+    // The conflict proved a row under the key: the payload that may match it stays.
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe($stored)
+        ->and($stored)->toContain('Main 1');
+});

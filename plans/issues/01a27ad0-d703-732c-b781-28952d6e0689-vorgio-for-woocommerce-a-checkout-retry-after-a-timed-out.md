@@ -62,3 +62,77 @@
   - A stored payload from an earlier operation id must never be replayed under a new one. `operationIdFor()` replaces a non-UUIDv7 id, so clear the payload with it.
 - **Risks:** the SDK's own retries (5xx/transport, `RetryPolicy`) run inside one `create()` call. The replay must not multiply them into a loop. Payload JSON in order meta grows the order row by a few KB until success.
 - **Walkthrough:** short (classic checkout)
+
+### Step 2 — Plugin: drop the stored first payload after an answer the app cannot have stored — ✅ done
+
+- **Goal:** Triage item 1.
+  - `CheckoutHandler` deletes `_vorgio_checkout_payload` whenever the call ends in an HTTP answer that the app's idempotency middleware never stores under the key: any non-2xx except `409 idempotency-key-conflict`. Examples: 422 validation, 402 quota, 401/403, 429 and 5xx.
+  - After a transport error (no HTTP answer: a timeout, a lost connection) the payload stays, because the outcome is unknown.
+  - Tests, failing first:
+    - a 422 first attempt, then a fixed retry that times out after the server saved it, then a changed third attempt: the 409 replays the second attempt's body, not the first;
+    - a 402 leaves no payload meta;
+    - a transport error keeps it.
+- **Files:** `src/Checkout/CheckoutHandler.php`, `tests/Unit/CheckoutHandlerTest.php`
+- **Verify:** `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php && composer stan && composer lint`: green.
+- **Review hardest:** how the SDK separates a transport failure from an HTTP error after its own retries. A 5xx retried to exhaustion is still an HTTP answer, and the app stores none, so dropping is right. The payload must be stored again for the next attempt's body.
+- **Risks:** none beyond `CheckoutHandler`.
+- **Walkthrough:** none
+
+### Step 3 — App: GET /v1/invoices filters by metadata — ⬜ todo
+
+- **Goal:** Triage item 2, part 1, in `../vorgio-app` on a new branch `issue/01a27ad0-d703-732c-b781-28952d6e0689` taken from `main`.
+  - `InvoiceController::index` accepts `metadata[<key>]=<value>` (one or more keys, string equality on the invoice's JSON `metadata`, keys limited to `[a-z0-9_]{1,40}`). It is combined with the existing `include` and cursor paging, and still scoped to the token's team and mode.
+  - The Scribe docblock documents it, and `.scribe/` + `public/api-reference/` are regenerated (`APP_URL=https://vorgio.app php artisan scribe:generate`).
+  - Tests, failing first:
+    - a filter on `wc_order_id` returns only that invoice;
+    - an integer-looking value matches an integer stored in the metadata;
+    - two keys are ANDed;
+    - an invalid key gives 422;
+    - another team's invoice with the same metadata never appears;
+    - test and live mode stay separate.
+- **Files:** `../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php`, `../vorgio-app/tests/Feature/Api/V1/InvoiceMetadataFilterTest.php` (new), `.scribe/`, `public/api-reference/` (generated)
+- **Verify:** `cd ../vorgio-app && php artisan test tests/Feature/Api/V1/InvoiceMetadataFilterTest.php && php artisan test tests/Feature/Api/V1/CursorPaginationTest.php && vendor/bin/pint --dirty --format agent && vendor/bin/phpstan analyse app/Http/Controllers/Api/V1/InvoiceController.php --memory-limit=2G --no-progress`: green.
+- **Review hardest:** the JSON comparison is portable between MySQL (dev, prod) and the test database, with no SQL injection through the key (whitelist pattern, bindings only). A metadata filter must not bypass `TenantScope` / `ModeScope`.
+- **Risks:** no index on `metadata`: a full scan per team. That's acceptable for a team's invoice count; note it in the docblock.
+- **Walkthrough:** none
+
+### Step 4 — App: a narrow invoices:cancel ability, granted by the Shop-Checkout preset — ⬜ todo
+
+- **Goal:** Triage item 2, part 2, same app branch.
+  - `POST /v1/invoices/{id}/cancel` accepts a token with `invoices:write` or the new `invoices:cancel`.
+  - The ability is listed on the API token page, with EN/DE labels, and the "Shop-Checkout (einmalig)" preset adds it. Existing tokens are unchanged.
+  - `../vorgio-php/CHANGELOG.md` `[Unreleased]` gets one "Server:" note naming the metadata filter (Step 3) and `invoices:cancel`.
+  - The EN and DE `prezet/content/…/payment-provider/02-getting-started.md` (or wherever the preset's abilities are listed) name it.
+  - Tests:
+    - a token with only `invoices:cancel` cancels;
+    - a token with only `invoices:cancel` gets 403 on PATCH and DELETE;
+    - the preset selects it;
+    - a token without either ability gets 403 on cancel.
+- **Files:** `../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php` (cancel check), `../vorgio-app/app/Livewire/Teams/ApiTokens.php`, `../vorgio-app/lang/{de,en}.json`, `../vorgio-app/tests/Feature/Api/V1/CancelInvoiceApiTest.php`, `../vorgio-app/prezet/content/{en,de}/integrations/payment-provider/…` (the page listing the preset), `../vorgio-php/CHANGELOG.md`
+- **Verify:** `cd ../vorgio-app && php artisan test tests/Feature/Api/V1/CancelInvoiceApiTest.php && php artisan test tests/Feature/Api/V1/AbilityDenialTest.php && php artisan test tests/Feature/LocaleParityTest.php && vendor/bin/pint --dirty --format agent`: green.
+- **Review hardest:** `invoices:cancel` grants nothing but cancel. Check every `tokenCan('invoices:write')` site. A Stornorechnung via this ability follows the same rules as with `invoices:write` (drafts, already cancelled, legal retention).
+- **Risks:** merchants with existing tokens must create a new token, or edit theirs, to let the plugin cancel. The plugin must treat a 403 as "check by hand" (Step 5).
+- **Walkthrough:** none
+
+### Step 5 — Plugin: an order that stayed failed after an unknown outcome gets its orphaned invoice cancelled — ⬜ todo
+
+- **Goal:** Triage item 2, part 3.
+  - When `CheckoutHandler` fails an order after a transport error (payload kept, outcome unknown), it schedules one Action Scheduler action `vorgio_wc_reconcile_order` 15 minutes later, `as_schedule_single_action` with the order id, unique per order.
+  - When the action runs, it does nothing if the order is no longer `failed` or holds an invoice id. Otherwise it lists `GET /v1/invoices?metadata[wc_order_id]=<id>&include=drafts`, keeping only invoices whose metadata `source` is `vorgio-for-woocommerce`:
+    - none found: the action deletes the payload and stops;
+    - found and not yet cancelled: it calls `cancel` with reason "WooCommerce order <number> failed; invoice created by a checkout attempt whose answer was lost", adds an order note naming the invoice number, then deletes `_vorgio_checkout_payload` and `_vorgio_operation_id`, so a later retry of this order creates a fresh invoice instead of replaying the cancelled one;
+    - a 403 (token without the ability): it adds an order note asking the merchant to cancel invoice <number> in Vorgio by hand;
+    - any other error: it reschedules once, 1 hour later.
+  - `readme.txt` gets an Unreleased line and an FAQ sentence.
+  - Tests, failing first:
+    - a transport failure schedules the action, while a 422 does not;
+    - the action cancels the found invoice and clears both metas;
+    - an order that recovered (`on-hold`) is left alone;
+    - the 403 path adds the note;
+    - no invoice found clears the payload;
+    - a second run does nothing.
+- **Files:** `src/Checkout/CheckoutHandler.php`, `src/Checkout/OrphanReconciler.php` (new), `src/Plugin.php` (hook), `tests/Unit/OrphanReconcilerTest.php` (new), `tests/Unit/CheckoutHandlerTest.php`, `tests/Stubs/wp-functions.php` (`as_schedule_single_action` stub), `readme.txt`
+- **Verify:** `vendor/bin/pest tests/Unit/OrphanReconcilerTest.php && vendor/bin/pest tests/Unit/CheckoutHandlerTest.php && composer stan && composer lint`: green. In the Docker shop, with the app on the Step 3–4 branch, a lost-answer order whose cart is then changed ends with the first order's invoice cancelled after running the action by hand (`bin/wp-env.sh wp action-scheduler run --hooks=vorgio_wc_reconcile_order --force`).
+- **Review hardest:** the action must never cancel the invoice of an order that recovered in the meantime (re-check status and meta at run time), and never an invoice another order owns (`wc_order_id` plus `source`). Clearing the operation id after a cancel must not open a double-invoice path for an order that is retried while the action runs.
+- **Risks:** Action Scheduler is part of WooCommerce. The SDK may lack a `cancel` / list-with-query helper; use the client's request method if so, scoped like other SDK calls. A cancelled invoice still sends the customer a Stornorechnung.
+- **Walkthrough:** short (classic checkout)

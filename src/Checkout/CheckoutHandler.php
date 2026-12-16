@@ -36,13 +36,22 @@ final class CheckoutHandler
 
     /**
      * The payload first sent under the order's operation id, as JSON
-     * `{operation_id, payload}`; deleted once an invoice id is on the order.
-     * It holds the customer data the order holds anyway and is never logged.
+     * `{operation_id, payload}`; deleted once an invoice id is on the order,
+     * or once an answer proves the app stored nothing under the key (see
+     * {@see self::provesNothingStored()}). It holds the customer data the
+     * order holds anyway and is never logged.
      */
     public const META_CHECKOUT_PAYLOAD = '_vorgio_checkout_payload';
 
     /** Problem type of a known `Idempotency-Key` sent with a different body. */
     private const PROBLEM_IDEMPOTENCY_CONFLICT = 'https://vorgio.app/problems/idempotency-key-conflict';
+
+    /**
+     * 4xx answers that can come before the app's idempotency lookup ran
+     * (authentication, the token's abilities, throttling): they prove nothing
+     * about what is stored under the key.
+     */
+    private const STATUSES_BEFORE_LOOKUP = [401, 403, 429];
 
     /** The SDK's body encoding: stored payloads must re-encode to the same bytes. */
     private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
@@ -98,30 +107,22 @@ final class CheckoutHandler
                     throw $e;
                 }
 
-                $response = $client->checkouts()->create($firstPayload, operationId: $operationId);
+                // Set before the call: a failed replay keeps the payload too.
                 $replayed = true;
+                $response = $client->checkouts()->create($firstPayload, operationId: $operationId);
             }
-        } catch (VorgioValidationException $e) {
-            $this->markFailed($order, $this->formatValidationErrors($e), $e);
-
-            return false;
-        } catch (VorgioRateLimitedException $e) {
-            $this->markFailed(
-                $order,
-                sprintf(__('Vorgio rate limit exceeded. Retry after %d seconds.', 'vorgio-for-woocommerce'), $e->retryAfter),
-                $e,
-            );
-
-            return false;
         } catch (VorgioApiException $e) {
-            $this->markFailed(
-                $order,
-                sprintf('%s (%d)', $e->getMessage(), $e->statusCode),
-                $e,
-            );
+            if (! $replayed && $this->provesNothingStored($e)) {
+                // The next attempt stores its own body as the one to replay.
+                $order->delete_meta_data(self::META_CHECKOUT_PAYLOAD);
+            }
+
+            $this->failOnApiError($order, $e);
 
             return false;
         } catch (VorgioException $e) {
+            // No HTTP answer (e.g. a timeout): the server may have stored the
+            // attempt, so its payload stays for a replay.
             $this->markFailed($order, $e->getMessage(), $e);
 
             return false;
@@ -261,6 +262,34 @@ final class CheckoutHandler
     private function isIdempotencyConflict(VorgioApiException $e): bool
     {
         return $e->statusCode === 409 && $e->problemType() === self::PROBLEM_IDEMPOTENCY_CONFLICT;
+    }
+
+    /**
+     * Whether `$e` is an answer the app gives only after its idempotency
+     * lookup found nothing stored under the key: a 4xx other than an
+     * idempotency conflict and the statuses in
+     * {@see self::STATUSES_BEFORE_LOOKUP}. A 5xx proves nothing (maintenance
+     * and a failing lookup query answer one), so it keeps the payload.
+     */
+    private function provesNothingStored(VorgioApiException $e): bool
+    {
+        return $e->statusCode >= 400 && $e->statusCode < 500
+            && ! in_array($e->statusCode, self::STATUSES_BEFORE_LOOKUP, true)
+            && ! $this->isIdempotencyConflict($e);
+    }
+
+    private function failOnApiError(WC_Order $order, VorgioApiException $e): void
+    {
+        $reason = match (true) {
+            $e instanceof VorgioValidationException => $this->formatValidationErrors($e),
+            $e instanceof VorgioRateLimitedException => sprintf(
+                __('Vorgio rate limit exceeded. Retry after %d seconds.', 'vorgio-for-woocommerce'),
+                $e->retryAfter,
+            ),
+            default => sprintf('%s (%d)', $e->getMessage(), $e->statusCode),
+        };
+
+        $this->markFailed($order, $reason, $e);
     }
 
     private function markFailed(WC_Order $order, string $reason, ?\Throwable $exception = null): void
