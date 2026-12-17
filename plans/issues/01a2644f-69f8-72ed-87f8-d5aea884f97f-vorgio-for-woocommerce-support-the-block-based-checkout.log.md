@@ -290,3 +290,36 @@ Divergence: the plan's inventory names a "Return to cart" link; this Checkout bl
 ## Step 3 — approved (2026-12-16)
 
 snagio: ticked
+commit: 6688224
+
+## Browser test (2026-12-16)
+
+- **Result:** BLOCKED — 5 of 6 cases pass; the success-path checkout (TC-4) cannot run locally because the app's test team is over its clients quota (402)
+- **Guide:** plans/issues/browser-tests/01a2644f-69f8-72ed-87f8-d5aea884f97f-vorgio-for-woocommerce-support-the-block-based-checkout.md
+- **Base URL / roles:** http://localhost:8080 · guest, admin
+- **AC source:** plan + snapshot 2026-12-16 (build-ZIP and unit-test criteria are not browser-testable; covered by steps 2–3 Verify)
+- **Tested by:** Claude (Playwright MCP)
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | block checkout shows title + description via plain-JS script | PASS | `assets/js/blocks-checkout.js?ver=0.1.0` loaded; "Pay by invoice" + description = settings; `vorgio_data` keys only `title, description, supports`; 0 console errors |
+| TC-2 | disabled gateway not listed (negative) | PASS | disabled → "There are no payment methods available…"; re-enabled → back |
+| TC-3 | `cart_checkout_blocks` compatibility declared | PASS | block editor Payment options sidebar lists "Pay by invoice (Vorgio)" as active integration; no incompatibility notice in editor or on Plugins page |
+| TC-4 | one invoice per block-checkout order (success) | BLOCKED | local app 402 `clients quota exceeded on the free plan (22 / 10 used)` for `studio-becker`; app data not changed |
+| TC-5 | failure → existing notice, failure result | PASS | 2× Place Order → Store API 400, notice "We could not issue your invoice…", stayed on /checkout/; one order #48 failed with two 402 notes (retry reused it) |
+| TC-6 | non-EUR cart hides the method (negative) | PASS | USD → no payment methods, total `$39,98`; EUR restored → back |
+
+### Carry forward
+- none
+
+## Triage (2026-12-16)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+
+Already done / elsewhere: 1 not code — the `studio-becker` clients quota (402) is local app test data, no plugin change; the success path on a real shop is owned by 01a2644f-6a6f-71b7-a03b-88cebfe6f589 (release smoke test).
+Planning signal: none
+
+## Full suite (2026-12-17)
+
+- **Result:** GREEN — `composer test`, reported green by the user
