@@ -609,3 +609,32 @@ Goal: `scoper.inc.php` `exclude-functions` now lists `load_plugin_textdomain` an
 ## Step 6 — approved (2026-12-17)
 
 snagio: ticked
+commit: 42dc70d
+
+## Browser test (2026-12-17)
+
+- **Result:** PASSED — re-run after step 6 on the built plugin (dist): version 1.0.0, German translation (de_DE and de_DE_formal, formal "Sie") and Plugin Check (0 errors) confirmed in the browser
+- **Guide:** plans/issues/browser-tests/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.md
+- **Base URL / roles:** http://localhost:8080 · admin
+- **AC source:** plan + snapshot 2026-12-17 (TC-5 derived from D3); re-run selection TC-1 to TC-6, all against `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce` — step 6 changed `scoper.inc.php` (release build only), its review ran no UI walkthrough
+- **Tested by:** Claude (Playwright MCP)
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | Version 1.0.0 in the header | PASS | Dist mount: plugins list "Version 1.0.0", no error notice |
+| TC-2 | Translation — English stays English (negative) | PASS | Dist mount, site English: settings page all English, no German string |
+| TC-3 | de_DE translation in "Sie" | PASS | Dist mount, site language Deutsch: "Kauf auf Rechnung (Vorgio)", "Auslöser für den Versand", tips in Sie-form, no English left — bundled .mo loads in the build |
+| TC-4 | de_DE_formal uses the same file | PASS | Dist mount, profile Deutsch (Sie): same German strings; site and profile language reset afterwards |
+| TC-5 | Text domain on `init`, no notices (derived) | PASS | debug.log unchanged (8478 bytes), no vorgio entry; only console error is WP core user-profile.min.js, unrelated |
+| TC-6 | Plugin Check no errors on the built plugin | PASS | Dist from 42dc70d: "Checks complete. 3 warnings found." — 0 errors (composer.json missing, load_plugin_textdomain discouraged ×2) |
+
+### Carry forward
+- none
+
+## Full suite (2026-12-17)
+
+- **Result:** GREEN — `composer test` after Step 6 (user-run): no failures
+
+## Decision (2026-12-17)
+
+**Resolve with CI unproven.** The user chose to resolve now; "CI green on main" is checked by the user after pushing the 52 local commits.

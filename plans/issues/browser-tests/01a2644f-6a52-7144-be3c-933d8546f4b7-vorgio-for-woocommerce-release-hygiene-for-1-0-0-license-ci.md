@@ -2,14 +2,14 @@
 
 **Date:** 2026-12-17 · **Branch:** main · **Base URL:** http://localhost:8080
 **AC source:** plan + snapshot 2026-12-17
-**Re-run:** TC-1 to TC-6 — surface changed in step 5 (`vorgio-for-woocommerce.php` bootstrap and `languages/*` regenerated; step 5's review ran no UI walkthrough, so nothing is covered); no case failed or was blocked last run; dist rebuilt from commit 4639602 for TC-6
+**Re-run:** TC-1 to TC-6, all on the built plugin (`VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce`) — step 6 changed `scoper.inc.php`, which changes only the release build (dist built from tree 826c62de0ce0d82c93d2746361d625311b929cc2, commit 42dc70d); step 6's review ran no UI walkthrough, so nothing is covered; no case failed or was blocked last run
 
 Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflows, CI green on `main`, `composer stan`, the `.pot` file, `readme.txt`, `CHANGELOG.md`, `uninstall.php` and the ZIP contents are files and pipelines with no page to open; the loop's Verify steps cover them.
 
 ## Preconditions
 
 - **Role / user:** admin (`admin`, declared in the conventions)
-- **Test data:** none — the local Docker shop from `bin/wp-env.sh up`. TC-1 to TC-5 run against this checkout (default mount); TC-6 reboots the stack with `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce` (the built release folder, the declared recipe variant). The `de_DE_formal` core language pack is installed; `de_DE` is installed through **Settings → General → Site Language** in TC-3 and the site language is set back to English afterwards.
+- **Test data:** none — the local Docker shop from `bin/wp-env.sh up`. This re-run boots the stack once with `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce` (the built release folder, the declared recipe variant) and runs every case against it. The `de_DE_formal` core language pack is installed; `de_DE` is installed through **Settings → General → Site Language** in TC-3 and the site language is set back to English afterwards.
 
 ## Test cases
 
@@ -22,7 +22,7 @@ Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflow
 2. Expect: the row **Vorgio for WooCommerce** reads "Version 1.0.0".
 
 **Expected:** The plugin header's version is 1.0.0.
-**Evidence:** Plugins list row reads "Version 1.0.0" (checkout mount and dist mount), no error notice on the page.
+**Evidence:** Dist mount (no `tests/` in the plugin dir): plugins list row reads "Version 1.0.0", no error notice.
 
 ---
 
@@ -36,7 +36,7 @@ Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflow
 3. Expect: heading "Pay by invoice (Vorgio)", checkbox label "Enable Pay by invoice (Vorgio)", field "Fulfilment trigger".
 
 **Expected:** Without a German locale nothing is forced into German.
-**Evidence:** Site English, profile Site Default: "Pay by invoice (Vorgio)", "Enable Pay by invoice (Vorgio)", "Fulfilment trigger"; no German string; console clean.
+**Evidence:** Dist mount, site English, profile Site Default: html lang=en-US, "Pay by invoice (Vorgio)", "Enable Pay by invoice (Vorgio)", "Fulfilment trigger"; no German string.
 
 ---
 
@@ -50,7 +50,7 @@ Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflow
 3. Expect: heading "Kauf auf Rechnung (Vorgio)", "Kauf auf Rechnung (Vorgio) aktivieren", "Auslöser für den Versand", the webhook-secret help reads "Bewahren Sie es sorgfältig auf …"; no English plugin string left.
 
 **Expected:** The bundled `de_DE` `.mo` is loaded; the wording is formal.
-**Evidence:** Site language Deutsch saved via Settings → General: html lang=de, "Kauf auf Rechnung (Vorgio)", "… aktivieren", "Auslöser für den Versand", help tips in Sie ("Bewahren Sie es sorgfältig auf …", "Erstellen Sie …"); no English plugin string, no du-form.
+**Evidence:** Dist mount, site language Deutsch saved via Settings → General: html lang=de, "Kauf auf Rechnung (Vorgio)", "… aktivieren", "Auslöser für den Versand", tips in Sie ("Erstellen Sie …", "Bewahren Sie es sorgfältig auf …"); no English plugin string, no du-form — the unscoped `load_plugin_textdomain` loads the bundled .mo in the build.
 
 ---
 
@@ -65,7 +65,7 @@ Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflow
 4. Set the profile **Language** back to "Site Default".
 
 **Expected:** The `de_DE_formal` copy is loaded and matches `de_DE`.
-**Evidence:** Site back to English, profile Deutsch (Sie): html lang=de, same German strings and Sie-form tips; profile reset to Site Default, admin back to en-US.
+**Evidence:** Dist mount, site back to English, profile Deutsch (Sie): html lang=de, same German strings and Sie-form tips; profile reset to Site Default (admin back to en-US), site language English.
 
 ---
 
@@ -78,7 +78,7 @@ Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflow
 2. Expect: no `_load_textdomain_just_in_time` notice for `vorgio-for-woocommerce`, no PHP warning from the plugin.
 
 **Expected:** The text domain loads on `init` without notices.
-**Evidence:** debug.log stayed at 8478 bytes through TC-2–TC-6, no vorgio entry; only console errors are WP core user-profile.min.js "reading 'serialize'" on profile submit, unrelated.
+**Evidence:** debug.log stayed at 8478 bytes through TC-1–TC-6, no vorgio entry; only console error is WP core user-profile.min.js "reading 'serialize'" on profile submit, unrelated.
 
 ---
 
@@ -87,12 +87,12 @@ Scope: only the browser-visible criteria. `LICENSE`, the CI and release workflow
 **AC:** "The built ZIP contains `LICENSE`, `languages/*.mo` and `readme.txt`, and the official Plugin Check reports no errors against it."
 **Status:** PASS
 
-1. Reboot with `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up`.
+1. Stack booted with `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up` (from the start of this run).
 2. Navigate to Tools → **Plugin Check** (`/wp-admin/tools.php?page=plugin-check`), pick **Vorgio for WooCommerce**, click **Check it!**.
 3. Expect: the result lists no row of type ERROR (warnings are allowed).
 4. Plugins list still shows version 1.0.0 for the built copy.
 
 **Expected:** Plugin Check finds no errors in the release build.
-**Evidence:** Dist build rebuilt from 4639602 (LICENSE, languages/*.mo, readme.txt in ZIP), dist mount: "Checks complete. 3 warnings found." — 0 ERROR; warnings missing_composer_json_file and load_plugin_textdomainFound at lines 38 (new step-5 bootstrap closure) and 53, expected per D3.
+**Evidence:** Dist built at step 6 (42dc70d): "Checks complete. 3 warnings found." — 0 ERROR; warnings missing_composer_json_file and load_plugin_textdomainFound at lines 38 and 53, expected per D3.
 
 ---
