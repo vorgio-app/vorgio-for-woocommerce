@@ -101,3 +101,12 @@ Tagging and submission are out of scope (`sdk-int-11`, `sdk-int-12`). The non-ne
 - **Review hardest:** loading the bootstrap file in a test must not define constants or register hooks that leak into other tests (run it in a separate process or guard it). No `__()` before `init`.
 - **Risks:** Plugin Check counts `load_plugin_textdomain` again (warning only, D3). The `.pot` line references move, so `languages/` must be regenerated.
 - **Walkthrough:** none
+
+### Step 6 — Keep the text-domain functions unscoped in the release build — ✅ done
+
+- **Goal:** the red full suite (log "Full suite") is green. `scoper.inc.php`'s `exclude-functions` lists `load_plugin_textdomain` and `plugin_basename`, which Step 2 started calling from `src/Plugin.php`. Check the built `dist/vorgio-for-woocommerce/src/Plugin.php` calls them unprefixed.
+- **Files:** `scoper.inc.php`
+- **Verify:** `vendor/bin/pest tests/Unit/ScoperConfigTest.php` — all pass; `composer build && grep -nE 'load_plugin_textdomain|plugin_basename' dist/vorgio-for-woocommerce/src/Plugin.php` — no `Vorgio\\WooCommerce\\Vendor\\` prefix on either
+- **Review hardest:** whether any other global function added in Steps 2–5 (e.g. in the bootstrap or tests) is affected; the bootstrap file is not scoped, `src/` is.
+- **Risks:** none beyond the build; the test pins the list.
+- **Walkthrough:** none

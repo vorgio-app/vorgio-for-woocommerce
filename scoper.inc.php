@@ -90,6 +90,8 @@ return [
         'WC',
         'get_woocommerce_currency',
         'is_checkout_pay_page',
+        'load_plugin_textdomain',
+        'plugin_basename',
     ],
 
     'exclude-constants' => [

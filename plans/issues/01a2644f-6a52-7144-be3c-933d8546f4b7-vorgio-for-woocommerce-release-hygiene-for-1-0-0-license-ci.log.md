@@ -516,3 +516,96 @@ Goal rows 1–2 true (both bootstrap notices call `load_plugin_textdomain` with 
 ## Step 5 — approved (2026-12-17)
 
 snagio: ticked
+commit: 4639602
+
+## Browser test (2026-12-17)
+
+- **Result:** PASSED — re-run after step 5: version 1.0.0, German translation (de_DE and de_DE_formal, formal "Sie") and Plugin Check (0 errors on the rebuilt dist) confirmed again in the browser
+- **Guide:** plans/issues/browser-tests/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.md
+- **Base URL / roles:** http://localhost:8080 · admin
+- **AC source:** plan + snapshot 2026-12-17 (TC-5 derived from D3); re-run selection TC-1 to TC-6 — step 5 changed `vorgio-for-woocommerce.php` and `languages/*`, its review ran no UI walkthrough
+- **Tested by:** Claude (Playwright MCP)
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | Version 1.0.0 in the header | PASS | Plugins list: "Version 1.0.0" (checkout and dist mount) |
+| TC-2 | Translation — English stays English (negative) | PASS | Settings page all English, no German string |
+| TC-3 | de_DE translation in "Sie" | PASS | Site language Deutsch: "Kauf auf Rechnung (Vorgio)", "Auslöser für den Versand", tips in Sie-form, no English left |
+| TC-4 | de_DE_formal uses the same file | PASS | Profile language Deutsch (Sie): same German strings; languages reset afterwards |
+| TC-5 | Text domain on `init`, no notices (derived) | PASS | debug.log unchanged (8478 bytes), no vorgio entry; only console error is WP core user-profile.js, unrelated |
+| TC-6 | Plugin Check no errors on the built plugin | PASS | rebuilt dist mount: "Checks complete. 3 warnings found." — 0 errors (composer.json missing, load_plugin_textdomain discouraged ×2, the new one from step 5's bootstrap closure) |
+
+### Carry forward
+- none
+
+## Full suite (2026-12-17)
+
+- **Result:** RED — `Tests: 1 failed, 252 passed (896 assertions)`. `ScoperConfigTest` › "leaves every WordPress, WooCommerce and Action Scheduler function the source calls unscoped": `load_plugin_textdomain` and `plugin_basename` (added in Step 2) are missing from the scoper's unscoped-function list. Caused by this issue → fix step 6.
+
+## Step 6 — started (2026-12-17)
+
+base_sha: 4639602380c0616cd958f6296c57b326478c832e
+mode: fresh
+dirty: plans/issues/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.log.md
+dirty: plans/issues/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.md
+dirty: plans/issues/browser-tests/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.md
+
+## Step 6 — implemented (2026-12-17)
+
+base_sha: 4639602 (see "Step 6 — started" for the full sha)
+
+### Changed
+- `scoper.inc.php` — `exclude-functions` lists `load_plugin_textdomain` and `plugin_basename` by exact name (next to `WC`, `is_checkout_pay_page`), so the text-domain call Step 2 added to `src/Plugin.php` is no longer rewritten to `Vorgio\WooCommerce\Vendor\…` in the release build. Fixes the red full suite.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/ScoperConfigTest.php → Tests:    6 passed (9 assertions)   (before the fix: 1 failed — load_plugin_textdomain, plugin_basename)
+composer lint → {"files":[]} (clean)
+composer stan → [OK] No errors
+```
+composer build → ==> Built …/dist/vorgio-for-woocommerce-1.0.0.zip (Checking ZIP contents passed) · tree 826c62de0ce0d82c93d2746361d625311b929cc2
+grep -nE 'load_plugin_textdomain|plugin_basename' dist/vorgio-for-woocommerce/src/Plugin.php → `53: load_plugin_textdomain('vorgio-for-woocommerce', plugin_rel_path: dirname(plugin_basename(\VORGIO_WC_PLUGIN_FILE)) . '/languages');` — no prefix on either
+grep -rnE 'Vorgio\\WooCommerce\\Vendor\\[a-z_]+\(' dist/vorgio-for-woocommerce/src | wc -l → 0 (no prefixed function call anywhere in the built src)
+tree: 826c62de0ce0d82c93d2746361d625311b929cc2
+
+### Self-critique
+- Considered widening the regex (`load_|plugin_`) instead of exact names; rejected: `plugin_` would also cover `plugin_dir_` (already listed) and any future non-WP helper starting with `plugin_`. Exact names match how `WC` / `is_checkout_pay_page` are handled.
+- "Review hardest": the other global functions added in Steps 2–5 — `ScoperConfigTest` scans every unqualified call in `src/`, and it now reports none; the built-src grep finds no prefixed function call at all. The bootstrap `vorgio-for-woocommerce.php` (which also calls both functions, line 38) is not in any scoper finder, so it is never scoped.
+- Least sure: nothing substantive; the change is two list entries pinned by an existing test.
+
+### Pressure-test questions for the reviewer
+1. Does the built `dist/vorgio-for-woocommerce/src/Plugin.php` call both functions unprefixed (rebuild and grep)?
+2. Is any other global function in `src/` still prefixed in the build (the 0-count grep above)?
+
+## Step 6 — reviewed (2026-12-17)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `scoper.inc.php` `exclude-functions` now lists `load_plugin_textdomain` and `plugin_basename` by exact name (+2 lines, only file in scope) · `vendor/bin/pest tests/Unit/ScoperConfigTest.php` → 6 passed (9 assertions) · `composer build` (logged, tree match) · grep of built `dist/vorgio-for-woocommerce/src/Plugin.php:53` → both calls unprefixed, `\VORGIO_WC_PLUGIN_FILE` unprefixed (listed in `exclude-constants`) · `composer stan` → [OK] No errors · `composer lint` → files [] · conventions: Non-negotiables (scoped vendor: source changed, dist rebuilt, not edited), Static analysis, Tests & hygiene (existing ScoperConfigTest pins the list; it scans every unqualified global call in `src/`) · self-critique: exact names rather than widening the regex is consistent with `WC` / `is_checkout_pay_page` — agreed · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. Yes: `dist/vorgio-for-woocommerce/src/Plugin.php:53` reads `load_plugin_textdomain('vorgio-for-woocommerce', plugin_rel_path: dirname(plugin_basename(\VORGIO_WC_PLUGIN_FILE)) . '/languages');` — no `Vorgio\WooCommerce\Vendor\` prefix (build from tree 826c62de0ce0d82c93d2746361d625311b929cc2, same as current).
+2. No: `grep -rnoE 'Vorgio\\WooCommerce\\Vendor\\[a-z_]+\(' dist/vorgio-for-woocommerce/src | wc -l` → 0; and `ScoperConfigTest` (which reflects every non-internal global call in `src/` against the exclude list) passes, so no other function added in Steps 2–5 is left scoped. The bootstrap file is outside the scoper finders.
+
+## Step 6 — approved (2026-12-17)
+
+snagio: ticked
