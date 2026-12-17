@@ -1,0 +1,60 @@
+name: Release
+
+# Runs only when a maintainer pushes a v* tag. This workflow never creates a
+# tag itself; it builds the ZIP for the pushed tag and attaches it to that
+# tag's GitHub release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  github-release:
+    name: Build + attach plugin ZIP to GitHub Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer:v2
+
+      # The tag must name the version the plugin itself declares, in all
+      # three places, so v1.0.1 cannot ship a ZIP that says 1.0.0.
+      - name: Check tag matches the plugin version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          header="$(grep -oE '^ \* Version: [0-9]+\.[0-9]+\.[0-9]+$' vorgio-for-woocommerce.php | awk '{print $3}')"
+          constant="$(grep -oE "^define\('VORGIO_WC_VERSION', '[0-9]+\.[0-9]+\.[0-9]+'\);$" vorgio-for-woocommerce.php | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+          stable="$(grep -oE '^Stable tag: [0-9]+\.[0-9]+\.[0-9]+$' readme.txt | awk '{print $3}')"
+          echo "tag=$version header=$header VORGIO_WC_VERSION=$constant stable_tag=$stable"
+          if [ "$version" != "$header" ] || [ "$version" != "$constant" ] || [ "$version" != "$stable" ]; then
+            echo "::error::Tag $TAG does not match the plugin version (header $header, VORGIO_WC_VERSION $constant, Stable tag $stable)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Test
+        run: composer test
+
+      - name: Build
+        run: composer build
+
+      - name: Attach plugin ZIP to GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/vorgio-for-woocommerce-${{ steps.version.outputs.version }}.zip
+          fail_on_unmatched_files: true
+          generate_release_notes: true

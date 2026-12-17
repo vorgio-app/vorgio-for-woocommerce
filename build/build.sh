@@ -8,10 +8,31 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="$(grep -oE "Version: [0-9]+\.[0-9]+\.[0-9]+" vorgio-for-woocommerce.php | awk '{print $2}')"
+VERSION="$(grep -oE "Version: [0-9]+\.[0-9]+\.[0-9]+" vorgio-for-woocommerce.php | awk '{print $2}' || true)"
 SLUG="vorgio-for-woocommerce"
 STAGING="$ROOT/dist/$SLUG"
 ZIP_PATH="$ROOT/dist/$SLUG-$VERSION.zip"
+
+# Top-level files every release ZIP must carry. A missing one fails the
+# build instead of producing an artefact wordpress.org would reject.
+REQUIRED_FILES=(
+    vorgio-for-woocommerce.php
+    uninstall.php
+    readme.txt
+    LICENSE
+)
+
+if [ -z "$VERSION" ]; then
+    echo "Could not read the Version header from vorgio-for-woocommerce.php." >&2
+    exit 1
+fi
+
+for file in "${REQUIRED_FILES[@]}"; do
+    if [ ! -f "$ROOT/$file" ]; then
+        echo "Required file missing: $file" >&2
+        exit 1
+    fi
+done
 
 echo "==> Scoping vendor + plugin source"
 bash "$ROOT/build/scope.sh"
@@ -20,12 +41,7 @@ echo "==> Staging plugin tree"
 rm -rf "$STAGING" "$ZIP_PATH"
 mkdir -p "$STAGING"
 
-cp \
-    vorgio-for-woocommerce.php \
-    uninstall.php \
-    readme.txt \
-    LICENSE 2>/dev/null \
-    "$STAGING/" || true
+cp "${REQUIRED_FILES[@]}" "$STAGING/"
 
 # Plugin source + bundled vendor — both already scoped.
 cp -R "$ROOT/build/output/src" "$STAGING/src"
@@ -72,5 +88,14 @@ mkdir -p "$ROOT/dist"
 cd "$ROOT/dist"
 zip -rq "$SLUG-$VERSION.zip" "$SLUG"
 cd "$ROOT"
+
+echo "==> Checking ZIP contents"
+ZIP_LISTING="$(unzip -Z1 "$ZIP_PATH")"
+for file in "${REQUIRED_FILES[@]}"; do
+    if ! grep -qxF "$SLUG/$file" <<<"$ZIP_LISTING"; then
+        echo "ZIP is missing $SLUG/$file" >&2
+        exit 1
+    fi
+done
 
 echo "==> Built $ZIP_PATH"
