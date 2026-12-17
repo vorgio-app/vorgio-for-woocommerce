@@ -48,7 +48,7 @@ Tagging and submission are out of scope (`sdk-int-11`, `sdk-int-12`). The non-ne
 - **Risks:** PHP 8.5 on `shivammathur/setup-php`: Pest/PHPUnit/php-scoper may not install there yet. If so, the matrix entry is `continue-on-error` with a note rather than silently dropped. `composer build` in CI needs `zip`.
 - **Walkthrough:** none
 
-### Step 2 — Load the text domain and ship a complete formal German translation — ⬜ todo
+### Step 2 — Load the text domain and ship a complete formal German translation — ✅ done
 
 - **Goal:** `Plugin::boot()` hooks `load_plugin_textdomain('vorgio-for-woocommerce', false, …/languages)` on `init`. `bin/i18n.sh` (D1, D2) generates `languages/vorgio-for-woocommerce.pot` (with the plugin-header strings) and compiles `de_DE` `.po` → `.mo`. It writes the `de_DE_formal` pair. `--check` fails on a stale `.pot` (ignoring `POT-Creation-Date`) or on an untranslated or fuzzy entry. Every string is translated in formal "Sie". `build.sh` also requires `languages/*.mo`. `ci.yml` gets an `i18n` job running `bin/i18n.sh --check`. `.cache/` is gitignored.
 - **Files:** `src/Plugin.php`, `tests/Unit/PluginTest.php` (new) + `tests/Stubs/wp-functions.php` (records the call); `bin/i18n.sh` — new; `languages/` — `.pot`, `de_DE` and `de_DE_formal` `.po`/`.mo`; `build/build.sh`, `.github/workflows/ci.yml`, `.gitignore`

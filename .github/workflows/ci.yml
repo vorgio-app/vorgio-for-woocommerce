@@ -70,6 +70,23 @@ jobs:
       - name: Run PHP-CS-Fixer (dry run)
         run: composer lint -- --using-cache=no
 
+  i18n:
+    name: Translations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      # Fetches the pinned wp-cli phar and fails on a stale .pot, an untranslated,
+      # fuzzy or placeholder-dropping de_DE entry, or .mo/de_DE_formal files that
+      # do not match the de_DE .po.
+      - name: Check translations
+        run: bin/i18n.sh --check
+
   build:
     name: Build plugin ZIP
     runs-on: ubuntu-latest
@@ -85,8 +102,8 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress --no-interaction
 
-      # build.sh fails when LICENSE, readme.txt or another required file is
-      # missing from the source tree or from the finished ZIP.
+      # build.sh fails when LICENSE, readme.txt, a compiled translation or
+      # another required file is missing from the source tree or the finished ZIP.
       - name: Build
         run: composer build
 

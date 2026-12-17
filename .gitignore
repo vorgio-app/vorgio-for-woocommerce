@@ -2,6 +2,7 @@
 /vendor-scoped/
 /dist/
 /build/output/
+/.cache/
 .phpunit.result.cache
 .phpunit.cache/
 .php-cs-fixer.cache

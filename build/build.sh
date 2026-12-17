@@ -22,12 +22,19 @@ REQUIRED_FILES=(
     LICENSE
 )
 
+# Compiled translations every release ZIP must carry (bin/i18n.sh writes them).
+# WordPress has no locale fallback, so the formal German locale has its own file.
+REQUIRED_TRANSLATIONS=(
+    "languages/$SLUG-de_DE.mo"
+    "languages/$SLUG-de_DE_formal.mo"
+)
+
 if [ -z "$VERSION" ]; then
     echo "Could not read the Version header from vorgio-for-woocommerce.php." >&2
     exit 1
 fi
 
-for file in "${REQUIRED_FILES[@]}"; do
+for file in "${REQUIRED_FILES[@]}" "${REQUIRED_TRANSLATIONS[@]}"; do
     if [ ! -f "$ROOT/$file" ]; then
         echo "Required file missing: $file" >&2
         exit 1
@@ -50,10 +57,8 @@ cp -R "$ROOT/build/output/vendor" "$STAGING/vendor"
 # Browser assets (the block-checkout payment method script).
 cp -R "$ROOT/assets" "$STAGING/assets"
 
-# Languages dir (may be empty in v0.x).
-if [ -d "$ROOT/languages" ]; then
-    cp -R "$ROOT/languages" "$STAGING/languages"
-fi
+# Translations: the .pot for translators, the .po sources and the compiled .mo files.
+cp -R "$ROOT/languages" "$STAGING/languages"
 
 # Build a fresh classmap autoloader inside the staged tree so the scoped
 # namespaces get picked up.
@@ -91,7 +96,7 @@ cd "$ROOT"
 
 echo "==> Checking ZIP contents"
 ZIP_LISTING="$(unzip -Z1 "$ZIP_PATH")"
-for file in "${REQUIRED_FILES[@]}"; do
+for file in "${REQUIRED_FILES[@]}" "${REQUIRED_TRANSLATIONS[@]}"; do
     if ! grep -qxF "$SLUG/$file" <<<"$ZIP_LISTING"; then
         echo "ZIP is missing $SLUG/$file" >&2
         exit 1

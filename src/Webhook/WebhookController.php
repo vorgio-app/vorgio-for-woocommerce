@@ -302,7 +302,11 @@ final class WebhookController
 
         $invoiceNumber = $this->invoiceNumber($event);
         $note = $invoiceNumber !== ''
-            ? sprintf(__('Vorgio confirmed invoice %s was sent.', 'vorgio-for-woocommerce'), $invoiceNumber)
+            ? sprintf(
+                /* translators: %s: Vorgio invoice number */
+                __('Vorgio confirmed invoice %s was sent.', 'vorgio-for-woocommerce'),
+                $invoiceNumber,
+            )
             : __('Vorgio confirmed the invoice was sent.', 'vorgio-for-woocommerce');
 
         self::applyInvoiceSent($order, $note, $settings);
@@ -358,7 +362,11 @@ final class WebhookController
 
         $invoiceNumber = $this->invoiceNumber($event);
         $note = $invoiceNumber !== ''
-            ? sprintf(__('Vorgio marked invoice %s as paid.', 'vorgio-for-woocommerce'), $invoiceNumber)
+            ? sprintf(
+                /* translators: %s: Vorgio invoice number */
+                __('Vorgio marked invoice %s as paid.', 'vorgio-for-woocommerce'),
+                $invoiceNumber,
+            )
             : __('Vorgio marked the invoice as paid.', 'vorgio-for-woocommerce');
 
         $current = $order->get_status();

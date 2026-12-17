@@ -143,3 +143,107 @@ Goal: LICENSE (sha256 edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739
 ## Step 1 — approved (2026-12-17)
 
 snagio: ticked
+commit: 974ffa9
+
+## Step 2 — started (2026-12-17)
+
+base_sha: 974ffa9d70c027859cdc81fb95f69284b2d27470
+mode: fresh
+dirty: plans/issues/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.log.md
+dirty: plans/issues/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.md
+
+## Step 2 — implemented (2026-12-17)
+
+base_sha: 974ffa9d70c027859cdc81fb95f69284b2d27470
+
+### Changed
+- `src/Plugin.php` — `boot()` hooks `loadTextDomain()` on `init`: `load_plugin_textdomain('vorgio-for-woocommerce', false, dirname(plugin_basename(VORGIO_WC_PLUGIN_FILE)).'/languages')` (D3). In WP 7.2 this only registers the path; the JIT loader still prefers WP_LANG_DIR (checked in `class-wp-textdomain-registry.php` of the Docker shop).
+- `bin/i18n.sh` (new) — D1/D2: uses `wp` on PATH only when it is exactly WP-CLI 3.0.1, else fetches the pinned phar into `.cache/` and verifies its sha512. Default run: make-pot → update-po → de_DE_formal copy (Language header rewritten, guarded) → make-mo; it replaces .pot/.po only when more than the date lines changed, so a run without string changes leaves `languages/` byte-identical (checked). `--check` writes nothing and fails on: stale .pot (ignoring POT-Creation-Date/PO-Revision-Date), .po not in sync with the .pot, de_DE_formal not the generated copy, a .mo not compiled from its .po, and (PHP parser) untranslated, fuzzy or placeholder-changing entries (placeholders compared by position + type, so `%s` → `%1$s` is allowed, a dropped `%s` is not).
+- `languages/` (new) — `vorgio-for-woocommerce.pot` (91 strings incl. plugin header), `-de_DE.po/.mo` in formal "Sie", `-de_DE_formal.po/.mo` generated. Terms follow the Vorgio app's `lang/de.json` ("Signing-Secret", "Vorlage"). Brand name "Vorgio for WooCommerce" and URLs kept as is.
+- `src/Checkout/CheckoutHandler.php`, `src/Webhook/WebhookController.php` — `/* translators: */` comments for the 5 placeholder strings make-pot warned about (rate limit, checkout failed, issued %s, confirmed %s, paid %s); the three ternaries were split over lines so the comment directly precedes `__()` (wp-cli did not attach it otherwise). No behaviour change.
+- `build/build.sh` — `REQUIRED_TRANSLATIONS` (de_DE + de_DE_formal `.mo`) checked in the source tree and in the finished ZIP, like `REQUIRED_FILES` (D5); the `languages/` copy is no longer optional.
+- `.github/workflows/ci.yml` — new `i18n` job (PHP 8.2, no composer install) running `bin/i18n.sh --check`.
+- `.gitignore` — `/.cache/`.
+- `tests/Stubs/wp-functions.php` — stubs `load_plugin_textdomain` (records `{domain, path}`) and `plugin_basename`; `__()` records every text in `$GLOBALS['vorgio_wc_test_translated']`, `esc_html__`/`esc_attr__` now go through it. `tests/Pest.php` resets both globals.
+- `tests/Unit/PluginTest.php` (new) — textdomain loaded only once `init` fires, from `vorgio-for-woocommerce/languages`; `boot()` (plugins_loaded) translates nothing.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/PluginTest.php → Tests: 2 passed (3 assertions)
+vendor/bin/pest tests/Unit/PluginTest.php tests/Unit/GatewayTest.php tests/Unit/OrderAdminTest.php tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php → Tests: 138 passed (581 assertions)   (stub change: the files that call __()/esc_html__)
+bin/i18n.sh --check → ==> languages/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match.
+msgfmt --statistics -o /dev/null languages/vorgio-for-woocommerce-de_DE.po → 91 translated messages.
+msgfmt -c --statistics -o /dev/null languages/vorgio-for-woocommerce-de_DE_formal.po → 91 translated messages.  (php-format check passes too)
+composer build && unzip -l dist/vorgio-for-woocommerce-1.0.0.zip | grep -c 'languages/.*\.mo$' → 2
+build/build.sh with de_DE_formal.mo moved away → Required file missing: languages/vorgio-for-woocommerce-de_DE_formal.mo, exit 1 (file restored)
+bin/i18n.sh --check negative test (temporarily: "Versand" without %s, empty "Rabatt", fuzzy "Fee", renamed msgid in .pot) → reported placeholders differ / untranslated / fuzzy / .pot stale / .po not in sync, exit 1 (files restored)
+composer lint → "files":[]
+composer stan → [OK] No errors
+```
+UI walkthrough: deferred to the review's full pass (gateway settings). Docker volumes exist but the stack is down (`docker compose ps` empty); WordPress 7.2 / WooCommerce 11.3.2 in the volume.
+tree: 77d9ebb51a4bc81c7da3d48ed724663bc6932d52
+
+### Self-critique
+- The .pot keeps `#: file:line` references, so the CI check fails whenever a line with a string moves (per plan: "stale .pot, ignoring POT-Creation-Date"). Considered `--no-location` / ignoring `#:` lines; rejected to stay with the plan and keep references for translators. The fix is always `bin/i18n.sh`.
+- Pinning WP-CLI 3.0.1 (and ignoring a `wp` of another version) is a slight reading of D1 "wp from PATH": a different wp-cli could emit a differently formatted .pot/.mo and make `--check` flip-flop.
+- Too-early notice: nothing translates during `plugins_loaded` (tested). WooCommerce 11.3.2 `WC::init()` (init priority 0) builds no gateways, so `Gateway::__construct()` runs after our textdomain path is set. Not proven in a browser yet; the review's walkthrough checks `debug.log`.
+- Translation choices to look at: "Kunde" for the fallback customer name (it goes onto the invoice), "Abgeschlossen" for wc-completed (WooCommerce's own German may say "Fertiggestellt"), "Webhook-Secret"/"Signing-Secret" following the app's wording, email body "Guten Tag {customer_name}, … Mit freundlichen Grüßen".
+- Stored settings (title, description, email subject/body) keep their saved English values; only defaults of unsaved fields show in German.
+
+### Pressure-test questions for the reviewer
+1. With site language Deutsch (Sie), does every gateway settings label, description and select option show in German, and does `debug.log` stay free of `_load_textdomain_just_in_time` notices for `vorgio-for-woocommerce` on the settings page, checkout and a webhook delivery?
+2. Does `bin/i18n.sh --check` pass on a clean Linux checkout (CI: GNU sed/diff, fresh phar download, make-pot file order identical to macOS)?
+3. Are all `%s`/`%1$s` placeholders and `{order_number}`/`{site_name}`/`{customer_name}` tokens intact in every msgstr (the check covers printf placeholders only, not the `{…}` tokens)?
+4. Do longer German strings (e.g. "Bezahlvorgang mit Vorgio fehlgeschlagen: …", the fallback tax rate description) still fit the settings page and order notes?
+
+## Step 2 — reviewed (2026-12-17)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `vorgio-for-woocommerce.php:66` — the "requires WooCommerce" and "Composer dependencies are missing" admin notices stay English on a German site: the textdomain path is only registered by `Plugin::boot()`, which never runs on those two branches, and WP's JIT loader looks only in WP_LANG_DIR — why not now (decision: register the textdomain in the bootstrap vs. accept it until wordpress.org language packs exist; conventions put hooks in `Plugin::boot()`)
+
+### Checked
+Goal and every part of it in the diff (init hook, i18n.sh make/--check, .pot with header strings, de_DE + generated de_DE_formal, build.sh REQUIRED_TRANSLATIONS in tree and ZIP, ci.yml i18n job, .gitignore) · ran `vendor/bin/pest tests/Unit/PluginTest.php` → 2 passed (3 assertions); `bin/i18n.sh --check` → current, 0 untranslated, 0 fuzzy; `msgfmt -c --statistics` de_DE → 91 translated messages; `composer build … | grep -c` → 2 (logged, tree match) · `composer stan` → [OK] No errors; `composer lint` → files [] · conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis, UI / template rules · self-critique claims verified (no `__()` during plugins_loaded — test + walkthrough; WC 11.3.2 builds the gateway after init — no notice on settings page, checkout, webhook) · all 91 msgstr read: formal "Sie" throughout, printf placeholders and `{order_number}`/`{site_name}`/`{customer_name}` tokens intact · assets/js has no wp.i18n strings, so no JSON translations needed · walkthrough full pass (Playwright MCP, tier 1)
+
+### Answers to the pressure-test questions
+1. Yes. With `de_DE_formal` active (core pack installed via `wp language core install de_DE_formal --activate`), the section heading, method description, all 15 field labels, all 13 help tips and all 6 select options rendered German (read from the DOM). `debug.log` stayed at 44 lines through the settings page (3 loads + save), `/classic-checkout/` (200), `/checkout/` (302, empty cart) and a webhook POST (503 with the German body "Das Webhook-Secret ist nicht eingerichtet."); its only `_load_textdomain_just_in_time` line is from 15-Dec-2026 for the `woocommerce` domain.
+2. Not provable locally (macOS). The script uses only portable constructs (`sed` with a BRE and literal `\\n`, `grep -qxF`, `diff`/`cmp`, `sha512sum` with `shasum` fallback, bash process substitution) and a pinned phar, so .pot/.mo bytes come from the same generator; the first CI run is the proof.
+3. Yes, checked by reading every msgstr: all `%s`/`%d`/`%1$s…%3$s` present with the same numbering, and the `{…}` tokens in the subject, the two placeholder help texts and the email body are unchanged.
+4. Settings page: the longest help tip (fallback tax rate) is a tooltip, labels fit the `th` column without breaking the layout. Order notes were not driven in the browser (needs the local app); they are free-text notes with no width limit.
+
+#### UI walkthrough — gateway settings (full pass)
+Tier: Playwright MCP (headless). Probes: navigate+read ✓, rendering `visible`/`fired` ✓, scroll 500 → 500 ✓, click (login submit navigated) ✓. Site language de_DE_formal (no WooCommerce language pack, so WooCommerce's own chrome stays English).
+
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Return to payments" (← back link) | leaves without saving | WT-b41e9 | beforeunload dialog, accepted; reopened: Sender name override `""` — discarded | /wp-admin/admin.php?page=wc-settings&tab=checkout | ✓ |
+| "Save changes" | persists all fields | WT-5c7d2 | after reload: Sender name override `WT-5c7d2`; API token still a password field | /wp-admin/admin.php?page=wc-settings&tab=checkout&section=vorgio | ✓ (restored to `""` via wp-cli) |
+| Aktivieren / Deaktivieren, Debug-Protokoll | checkbox labels | — | "Kauf auf Rechnung (Vorgio) aktivieren", "API-Anfragen und Webhook-Zustellungen im WooCommerce-Protokoll aufzeichnen." | — | ✓ |
+| Titel, Beschreibung | defaults translated, stored value kept | — | labels German; stored values stay "Pay by invoice" / English description, as the plan's Risks say | — | ✓ |
+| Vorgio-API-Token, Webhook-Secret | password fields | — | `type=password`, German labels and tips | — | ✓ |
+| Auslöser für den Versand, Status nach dem Auslöser, Standardsprache der Rechnung | select options | — | "Bei Rechnungsversand (…)" / "Bei Zahlungseingang (…)"; "In Bearbeitung" / "Abgeschlossen"; "Deutsch" / "Englisch" | — | ✓ |
+| Vorgio-Basis-URL, Abweichender Absendername, Zahlungsziel (Tage), Ersatz-Steuersatz (%) | inputs | — | German labels and tooltips | — | ✓ |
+| E-Mail-Betreff, E-Mail-Text | templates with placeholders | — | tips "Verfügbare Platzhalter: {order_number}, {site_name}(, {customer_name})." intact; stored English templates unchanged | — | ✓ |
+
+Console: `[LOG] JQMIGRATE: Migrate is installed, version 3.6.0` (×6) · `[VERBOSE] [DOM] Multiple forms should be contained in their own form elements; …` (×4) · `[WARNING] List with items prop is deprecated is deprecated and will be removed in version 9.0.0. …` — 0 errors
+Divergence: setting `WPLANG` to `de_DE_formal` via `wp option update` was silently refused ("unchanged") until the core language pack was installed — predicted a plain option switch. The beforeunload "unsaved changes" dialog on the back link was also not in the source (WooCommerce's own).
+
+## Step 2 — approved (2026-12-17)
+
+snagio: ticked

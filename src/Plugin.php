@@ -12,9 +12,9 @@ use Vorgio\WooCommerce\Checkout\OrphanReconciler;
 use Vorgio\WooCommerce\Webhook\WebhookController;
 
 /**
- * Boot orchestrator. Wires gateway registration, the Cart and Checkout
- * blocks integration, webhook REST route, order-admin meta box and the
- * orphaned-invoice check once WooCommerce is loaded. The invoice is issued
+ * Boot orchestrator. Wires the translations, gateway registration, the Cart
+ * and Checkout blocks integration, webhook REST route, order-admin meta box
+ * and the orphaned-invoice check once WooCommerce is loaded. The invoice is issued
  * by the gateway itself ({@see Gateway::process_payment()}), not by a hook.
  */
 final class Plugin
@@ -35,6 +35,7 @@ final class Plugin
         }
         $this->booted = true;
 
+        add_action('init', [$this, 'loadTextDomain']);
         add_filter('woocommerce_payment_gateways', [$this, 'registerGateway']);
 
         // WooCommerce before the Cart and Checkout blocks has no such class.
@@ -45,6 +46,17 @@ final class Plugin
         (new WebhookController())->register();
         (new OrderAdmin())->register();
         (new OrphanReconciler())->register();
+    }
+
+    /**
+     * Points WordPress at the bundled languages/ folder. A translation from
+     * wordpress.org in WP_LANG_DIR still wins; this folder is the fallback the
+     * release ZIP ships. Hooked on `init`, since loading or using translations
+     * earlier triggers WordPress's "translation loaded too early" notice.
+     */
+    public function loadTextDomain(): void
+    {
+        load_plugin_textdomain('vorgio-for-woocommerce', false, dirname(plugin_basename(VORGIO_WC_PLUGIN_FILE)).'/languages');
     }
 
     /**

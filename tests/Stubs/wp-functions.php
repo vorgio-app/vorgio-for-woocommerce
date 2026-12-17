@@ -72,9 +72,40 @@ if (! function_exists('delete_option')) {
 }
 
 if (! function_exists('__')) {
+    /**
+     * Returns the text untranslated and records it in
+     * `$GLOBALS['vorgio_wc_test_translated']`, so a test can tell whether
+     * code translated anything (WordPress wants no translation before `init`).
+     */
     function __(string $text, string $domain = 'default'): string
     {
+        $GLOBALS['vorgio_wc_test_translated'][] = $text;
+
         return $text;
+    }
+}
+
+if (! function_exists('load_plugin_textdomain')) {
+    /**
+     * Records the call in `$GLOBALS['vorgio_wc_test_textdomains']` as
+     * `{domain, path}`, the path relative to the plugins directory.
+     */
+    function load_plugin_textdomain(string $domain, $deprecated = false, $plugin_rel_path = false): bool
+    {
+        $GLOBALS['vorgio_wc_test_textdomains'][] = ['domain' => $domain, 'path' => $plugin_rel_path];
+
+        return true;
+    }
+}
+
+if (! function_exists('plugin_basename')) {
+    /**
+     * The plugin's folder and main file, as WordPress names it relative to
+     * the plugins directory.
+     */
+    function plugin_basename(string $file): string
+    {
+        return basename(dirname($file)).'/'.basename($file);
     }
 }
 
@@ -109,14 +140,14 @@ if (! function_exists('esc_url')) {
 if (! function_exists('esc_html__')) {
     function esc_html__(string $text, string $domain = 'default'): string
     {
-        return esc_html($text);
+        return esc_html(__($text, $domain));
     }
 }
 
 if (! function_exists('esc_attr__')) {
     function esc_attr__(string $text, string $domain = 'default'): string
     {
-        return esc_attr($text);
+        return esc_attr(__($text, $domain));
     }
 }
 

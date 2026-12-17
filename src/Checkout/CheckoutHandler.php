@@ -206,7 +206,11 @@ final class CheckoutHandler
         $order->delete_meta_data(self::META_CHECKOUT_STARTED_AT);
 
         $note = $invoiceNumber !== ''
-            ? sprintf(__('Vorgio invoice %s issued and queued for delivery.', 'vorgio-for-woocommerce'), $invoiceNumber)
+            ? sprintf(
+                /* translators: %s: Vorgio invoice number */
+                __('Vorgio invoice %s issued and queued for delivery.', 'vorgio-for-woocommerce'),
+                $invoiceNumber,
+            )
             : __('Vorgio invoice issued and queued for delivery.', 'vorgio-for-woocommerce');
 
         $order->update_status('on-hold', $note);
@@ -427,6 +431,7 @@ final class CheckoutHandler
         $reason = match (true) {
             $e instanceof VorgioValidationException => $this->formatValidationErrors($e),
             $e instanceof VorgioRateLimitedException => sprintf(
+                /* translators: %d: seconds until the Vorgio API accepts requests again */
                 __('Vorgio rate limit exceeded. Retry after %d seconds.', 'vorgio-for-woocommerce'),
                 $e->retryAfter,
             ),
@@ -440,6 +445,7 @@ final class CheckoutHandler
     {
         $order->update_meta_data(self::META_CHECKOUT_ERROR, $reason);
         $order->delete_meta_data(self::META_CHECKOUT_STARTED_AT);
+        /* translators: %s: why the checkout failed, e.g. the API's error message */
         $order->update_status('failed', sprintf(__('Vorgio checkout failed: %s', 'vorgio-for-woocommerce'), $reason));
         $order->save();
 
