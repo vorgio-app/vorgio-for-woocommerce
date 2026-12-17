@@ -247,3 +247,82 @@ Divergence: setting `WPLANG` to `de_DE_formal` via `wp option update` was silent
 ## Step 2 — approved (2026-12-17)
 
 snagio: ticked
+commit: 83493ef
+
+## Step 3 — started (2026-12-17)
+
+base_sha: 83493ef25f22491092920e4ec934657d0e81cd55
+mode: fresh
+dirty: plans/issues/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.log.md
+dirty: plans/issues/01a2644f-6a52-7144-be3c-933d8546f4b7-vorgio-for-woocommerce-release-hygiene-for-1-0-0-license-ci.md
+
+## Step 3 — implemented (2026-12-17)
+
+base_sha: 83493ef25f22491092920e4ec934657d0e81cd55
+
+### Changed
+- `readme.txt` — short description (149 chars) naming "Kauf auf Rechnung" and German/English invoices; tags `woocommerce, invoice, e-rechnung, xrechnung, zugferd`; `Tested up to: 7.2` plus `WC requires at least: 8.0` / `WC tested up to: 11.3` (D4: `wp core version` 7.2, `wp core check-update` "latest", WooCommerce 11.3.2 with no update); BNPL FAQ (no credit check, no purchase of the invoice, no advance payment or guarantee, risk stays with the merchant); `== External services ==` with both call sites and their exact data, plus `https://vorgio.app/agb` and `https://vorgio.app/datenschutz` (D7); `== Screenshots ==` with 4 captions; `= 1.0.0 =` changelog folding in "Unreleased" plus the German translation (Step 2) and the tested versions; `== Upgrade Notice ==` for 1.0.0; the odd "wp-config.php-equivalent storage" sentence rewritten.
+- `CHANGELOG.md` — new, Keep a Changelog 1.1.0: empty `[Unreleased]`, `[1.0.0] - 2026-12-17` (Added / Changed / Fixed, same entries as readme.txt), `[0.1.0]`.
+- `vorgio-for-woocommerce.php` — `WC tested up to: 9.5` → `11.3`; `Tested up to` line **removed** from the header: Plugin Check raised `ERROR plugin_header_tested_up_to_not_allowed` ("must be declared only in the readme file") with it set to 7.2. This deviates from the plan's "the header Tested up to … match"; the Verify line's "no errors" wins, and nothing else in the repo reads that header.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- infra · S · `CHANGELOG.md:11` — the 1.0.0 date is today (2026-12-17); whoever tags (`sdk-int-12`) must set it to the real release date — not now: tagging is out of scope.
+- infra · S · `readme.txt:44` — the four screenshot captions need `assets/screenshot-1..4.png` in the wordpress.org SVN `assets/` folder at submission (`sdk-int-12`) — not now: plan says images are supplied at submission.
+
+### Verification
+```
+composer build → ==> Built /Users/michaelbecker/workspace/vorgio/vorgio-for-woocommerce/dist/vorgio-for-woocommerce-1.0.0.zip
+bin/wp-env.sh wp plugin check vorgio-for-woocommerce --checks=plugin_readme,plugin_header_fields → Success: Checks complete. No errors found.
+  (first run, before removing the header line: ERROR plugin_header_tested_up_to_not_allowed)
+composer lint → {"files":[], …}  (clean)
+composer stan → [OK] No errors
+unzip -l dist/vorgio-for-woocommerce-1.0.0.zip → contains readme.txt, LICENSE, languages/*-de_DE.mo, *-de_DE_formal.mo
+```
+composer build && VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up && … wp plugin check … → Success: Checks complete. No errors found. · tree 316ef5b54ba7e06be202ddc2ca215789bc780919
+tree: 316ef5b54ba7e06be202ddc2ca215789bc780919
+
+### Self-critique
+- External services lists what `PayloadBuilder::build()` + `LineItemMapper::map()` send (client name/company/name_addition, address_1/2, zip, city, country, email, language, external_id `wc_customer_<id>`/`wc_order_<id>`, tax rate, due_offset_days, subject `Order <n>`, positions with name/quantity/net amount, discount, rendered email subject/body with order number/site name/customer name, metadata wc_order_id/number/currency/source/version) and what `OrphanReconciler` sends (`invoices()->list` filtered by `metadata.wc_order_id`, `POST /invoices/{id}/cancel` with a reason naming the order number). I did **not** write "order totals" as the plan's goal line suggests: the payload carries no total, Vorgio computes it from the positions; `client.rate` (always 0) and `default_position_mode` are left out as non-data.
+- "nothing is sent … while the gateway has no API token" relies on `SdkFactory::client()` returning null (CheckoutHandler:85, OrphanReconciler:105).
+- BNPL answer: says the customer pays "as stated on the invoice" rather than "pays you directly", because I did not verify where Vorgio's invoices direct payment.
+- Kept the long pre-1.0 "Fix:" entries in the 1.0.0 changelog (they describe behaviour versus 0.1.0); a reviewer may prefer them condensed for wordpress.org.
+- `WC requires at least` / `WC tested up to` in readme.txt are not read by wordpress.org or WooCommerce (both read the PHP header); added because the plan asks for them, Plugin Check does not object.
+- CHANGELOG.md has no compare-link references: no git tags exist yet, they would be dead links.
+
+### Pressure-test questions for the reviewer
+1. Does the External services list match `PayloadBuilder`/`LineItemMapper`/`OrphanReconciler` exactly — anything sent that is missing, or listed that is not sent?
+2. Is removing `Tested up to` from the PHP header acceptable versus the plan's "header matches" wording (Plugin Check error otherwise)?
+3. Does any sentence of the BNPL FAQ still read as a payment promise?
+4. Are the tags `e-rechnung, xrechnung, zugferd` defensible for what Vorgio issues (plan-mandated, not verified against the app)?
+
+## Step 3 — reviewed (2026-12-17)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none (the implementer's two carry forwards — the CHANGELOG release date and the screenshot images, both for `sdk-int-12` — stand as logged)
+
+### Checked
+Goal: short description 149 chars (line 13), 5 tags all from the allowed list, `Tested up to: 7.2` / `WC tested up to: 11.3` per D4, BNPL FAQ, External services with D7 links, Screenshots, `= 1.0.0 =` folding in Unreleased; CHANGELOG.md has the same 15 entries (1.0.0) as readme.txt · Verify: `composer build && … wp plugin check … --checks=plugin_readme,plugin_header_fields` → "No errors found" (logged, tree match 316ef5b54ba7e06be202ddc2ca215789bc780919) · `composer stan` → [OK] No errors · `composer lint` → files: [] · conventions: Non-negotiables (no placeholder host; `https://vorgio.app` default), Tests & hygiene (docs/header only, no new behaviour), Static analysis · self-critique claims verified against `src/Checkout/PayloadBuilder.php`, `LineItemMapper.php`, `OrphanReconciler.php`, `CheckoutHandler.php` · walkthrough n/a (Walkthrough: none)
+
+### Answers to the pressure-test questions
+1. Matches. `PayloadBuilder::build()` sends client (company/name/name_addition, address_1/2, zip, city, country, email, language, external_id `wc_customer_<id>`/`wc_order_<id>`, rate 0, vat, default_position_mode), invoice (tax_rate, due_offset_days, subject "Order <n>", positions from `LineItemMapper::map()`: products/shipping/fees with quantity in the description and net amount, discount), send (rendered subject/body with order_number, site_name, customer_name), metadata (wc_order_id, wc_order_number, wc_currency, source, source_version). `OrphanReconciler` makes `invoices()->list` by `metadata.wc_order_id` and `POST /invoices/{id}/cancel` with a reason naming the order number; first run after 900 s, one retry after 3600 s — as written. `grep SdkFactory::client|->request(|wp_remote_` over `src/` finds only these two call sites, so "nothing on activation / without token" holds. Leaving out "order totals" is correct: no total is in the payload. The position date (order created date) is unlisted but carries no personal data.
+2. Yes. Plugin Check raises `plugin_header_tested_up_to_not_allowed` with it in the header, the Verify line demands no errors, and nothing in `.github`, `bin` or `composer.json` reads the header line. `WC tested up to` (which WooCommerce does read from the PHP header) is 11.3 in both files, so the plan's intent — header and readme agree — holds for the field that matters.
+3. No. It denies credit check, purchase of the invoice, advance payment and guarantee, and states the non-payment risk stays with the merchant; the rest describes reminders and paid-status sync only.
+4. Yes. `../vorgio-app/app/Enums/EInvoiceFormat.php` has `Zugferd` and `XRechnung` cases, so Vorgio issues both e-invoice formats.
+
+## Step 3 — approved (2026-12-17)
+
+snagio: ticked

@@ -10,10 +10,9 @@
  * Text Domain: vorgio-for-woocommerce
  * Domain Path: /languages
  * Requires at least: 6.4
- * Tested up to: 6.7
  * Requires PHP: 8.2
  * WC requires at least: 8.0
- * WC tested up to: 9.5
+ * WC tested up to: 11.3
  * License: GPL-2.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  *

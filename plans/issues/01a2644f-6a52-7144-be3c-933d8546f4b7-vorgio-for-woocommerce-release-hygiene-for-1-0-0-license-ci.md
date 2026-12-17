@@ -73,7 +73,7 @@ Tagging and submission are out of scope (`sdk-int-11`, `sdk-int-12`). The non-ne
 | "Save changes" | persists all fields | untouched — to verify |
 | Back link to Payments list | leaves without saving | untouched — to verify |
 
-### Step 3 — Rewrite readme.txt for wordpress.org and add CHANGELOG.md — ⬜ todo
+### Step 3 — Rewrite readme.txt for wordpress.org and add CHANGELOG.md — ✅ done
 
 - **Goal:** `readme.txt` has a German-aware short description of at most 150 characters. It has at most 5 tags from `woocommerce, invoice, e-rechnung, xrechnung, zugferd`, `Tested up to` and `WC tested up to` per D4, and the FAQ "Is this buy-now-pay-later with a payment guarantee? No, …". An "External services" section names `https://vorgio.app`, when calls happen (checkout, failed-order clean-up), what is sent (customer name, address, email, line items, order totals) and links terms and privacy (D7). It also has a Screenshots section (captions for `assets/` images supplied at submission) and a `= 1.0.0 =` changelog that folds in "Unreleased". `CHANGELOG.md` (Keep a Changelog) carries the same entries. The header `Tested up to` / `WC tested up to` match.
 - **Files:** `readme.txt`, `CHANGELOG.md` — new; `vorgio-for-woocommerce.php` — tested-up-to headers
