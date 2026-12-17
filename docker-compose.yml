@@ -4,6 +4,12 @@
 # The plugin directory is this checkout, mounted read-only, so code changes
 # show on the next page load. Set VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce
 # to run the built, scoped plugin from `composer build` instead.
+#
+# ZIP mode (`VORGIO_WC_PLUGIN_ZIP=<zip> bin/wp-env.sh up`) mounts nothing over
+# the plugin directory: bin/wp-env.sh points VORGIO_WC_PLUGIN_SRC at the
+# gitignored .wp-env/ folder holding the ZIP and VORGIO_WC_PLUGIN_TARGET at a
+# folder outside wp-content/plugins, and installs the ZIP with WP-CLI into the
+# `wp` volume, where WordPress can update, deactivate and delete it.
 
 name: vorgio-wc
 
@@ -45,7 +51,7 @@ services:
       - "host.docker.internal:host-gateway"
     volumes: &wp-volumes
       - wp:/var/www/html
-      - ${VORGIO_WC_PLUGIN_SRC:-.}:/var/www/html/wp-content/plugins/vorgio-for-woocommerce:ro
+      - ${VORGIO_WC_PLUGIN_SRC:-.}:${VORGIO_WC_PLUGIN_TARGET:-/var/www/html/wp-content/plugins/vorgio-for-woocommerce}:ro
 
   cli:
     image: wordpress:cli-php8.2

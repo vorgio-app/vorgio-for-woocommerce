@@ -93,11 +93,19 @@ bin/wp-env.sh up        # boot and provision (safe to re-run)
 bin/wp-env.sh wp …      # WP-CLI, e.g. bin/wp-env.sh wp plugin list
 bin/wp-env.sh logs      # follow wp-content/debug.log
 bin/wp-env.sh down      # stop, keep data (reset: wipe it)
+bin/wp-env.sh hpos on   # order storage: on = HPOS, off = posts
+bin/wp-env.sh lang en   # site language: de = de_DE, en = en_US
 ```
 
 Shop at <http://localhost:8080>, admin at <http://localhost:8080/wp-admin> (`admin` / `password`). The script installs WooCommerce, sets up a German EUR store with the test product `VORGIO-TEST-1` and a classic-checkout page next to the block checkout, and enables the gateway.
 
 To place orders, put a **test-mode** API token from a local Vorgio app (preset "Shop-Checkout") into `.env` as `VORGIO_WC_API_TOKEN=…` and run `bin/wp-env.sh gateway`. The gateway talks to `http://host.docker.internal:8000` (override with `VORGIO_WC_BASE_URL`), so run the app with `php artisan serve`. `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up` runs the scoped build from `composer build` instead of the source tree.
+
+For the end-to-end smoke test, ZIP mode installs a plugin ZIP with WP-CLI, the way a shop owner would, and adds the smoke-test fixtures: a customer account (`customer` / `password`), taxes on with DE 19 % and 7 % rates, and the 7 % product `VORGIO-TEST-7`. The mode lasts until the next `reset`, so later commands need no variable:
+
+```bash
+bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up
+```
 
 ## Project layout
 

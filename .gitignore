@@ -11,3 +11,4 @@
 .claude/.work-issue-active
 .env
 .playwright-mcp/
+/.wp-env/
