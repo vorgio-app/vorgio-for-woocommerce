@@ -638,3 +638,9 @@ commit: 42dc70d
 ## Decision (2026-12-17)
 
 **Resolve with CI unproven.** The user chose to resolve now; "CI green on main" is checked by the user after pushing the 52 local commits.
+
+## CI on main (2026-12-17)
+
+- **Result:** GREEN — first CI run after pushing `79c216f` to `main` (GitHub Actions run `50064702126`, 2026-12-17).
+- **Jobs:** Pest on PHP 8.2, 8.3, 8.4 and 8.5 · PHPStan · Code style · Translations (`bin/i18n.sh --check`) · Build plugin ZIP — all passed.
+- Proves the acceptance criterion "CI green on `main` for all three checks and the build".
