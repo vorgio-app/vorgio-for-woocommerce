@@ -70,7 +70,15 @@ It must report no errors. Fix a finding in `src/` and rebuild; never edit `build
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request against it: `composer test` on PHP 8.2, 8.3, 8.4 and 8.5, `composer stan`, `composer lint`, `bin/i18n.sh --check`, and `composer build`, whose ZIP is uploaded as the workflow artifact `vorgio-for-woocommerce-zip`.
 
-`.github/workflows/release.yml` runs only when a maintainer pushes a tag `v<version>`; it never creates a tag itself. It fails unless the tag matches the plugin header `Version`, `VORGIO_WC_VERSION` and the `Stable tag` in `readme.txt`. Then it runs the tests, builds the ZIP and attaches `vorgio-for-woocommerce-<version>.zip` to the GitHub release for that tag, with generated release notes. To release, bump the version in all three places, add its entry to `CHANGELOG.md` and to the `== Changelog ==` section of `readme.txt`, merge to `main`, and push the tag:
+`.github/workflows/release.yml` runs only when a maintainer pushes a tag `v<version>`; it never creates a tag itself. It fails unless the tag matches the plugin header `Version`, `VORGIO_WC_VERSION` and the `Stable tag` in `readme.txt`. Then it runs the tests, builds the ZIP and attaches `vorgio-for-woocommerce-<version>.zip` to the GitHub release for that tag, with generated release notes.
+
+Before tagging, make these changes and merge them to `main`:
+
+1. Bump the version in the three places `release.yml` checks: the `Version:` header and `VORGIO_WC_VERSION` in `vorgio-for-woocommerce.php`, and `Stable tag:` in `readme.txt`.
+2. Move the entries under `## [Unreleased]` in `CHANGELOG.md` into `## [<version>] - <YYYY-MM-DD>`, dated with the day you push the tag, and give the `== Changelog ==` section of `readme.txt` the same entries under `= <version> =`. Its entries carry no date.
+3. Run `bin/i18n.sh` and commit what it changes in `languages/`; `bin/i18n.sh --check` must pass.
+
+Then push the tag:
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0

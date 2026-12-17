@@ -30,9 +30,18 @@ define('VORGIO_WC_PLUGIN_FILE', __FILE__);
 define('VORGIO_WC_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('VORGIO_WC_PLUGIN_URL', plugin_dir_url(__FILE__));
 
+// The bootstrap notices below render when the plugin cannot boot, so
+// `Plugin::loadTextDomain()` never ran on `init`. Each notice loads the bundled
+// translation itself; it runs on `admin_notices`, after `init`, so this does
+// not load translations too early.
+$vorgio_wc_load_textdomain = static function (): void {
+    load_plugin_textdomain('vorgio-for-woocommerce', plugin_rel_path: dirname(plugin_basename(VORGIO_WC_PLUGIN_FILE)).'/languages');
+};
+
 $vorgio_wc_autoloader = __DIR__.'/vendor/autoload.php';
 if (! is_file($vorgio_wc_autoloader)) {
-    add_action('admin_notices', static function (): void {
+    add_action('admin_notices', static function () use ($vorgio_wc_load_textdomain): void {
+        $vorgio_wc_load_textdomain();
         echo '<div class="notice notice-error"><p>'
             .esc_html__('Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP.', 'vorgio-for-woocommerce')
             .'</p></div>';
@@ -60,9 +69,10 @@ add_action('before_woocommerce_init', static function (): void {
     }
 });
 
-add_action('plugins_loaded', static function (): void {
+add_action('plugins_loaded', static function () use ($vorgio_wc_load_textdomain): void {
     if (! class_exists('WooCommerce')) {
-        add_action('admin_notices', static function (): void {
+        add_action('admin_notices', static function () use ($vorgio_wc_load_textdomain): void {
+            $vorgio_wc_load_textdomain();
             echo '<div class="notice notice-error"><p>'
                 .esc_html__('Vorgio for WooCommerce requires WooCommerce to be installed and active.', 'vorgio-for-woocommerce')
                 .'</p></div>';

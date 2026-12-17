@@ -90,3 +90,14 @@ Tagging and submission are out of scope (`sdk-int-11`, `sdk-int-12`). The non-ne
 - **Review hardest:** a fix that "silences" a finding (`phpcs:ignore`) instead of fixing it. Every ignore needs a one-line reason. Findings in scoped Guzzle or the SDK are excluded via `.distignore`/build, not edited.
 - **Risks:** findings in bundled vendor code could exceed the budget. If more than ~6 files need changes, stop and ask (user-inserted `4b`).
 - **Walkthrough:** none
+
+### Step 5 — Translate the bootstrap admin notices and add a before-tagging checklist — ✅ done
+
+- **Goal:** the triage fix items (log "Triage", rows 1–2) are true:
+  - Row 1: the "Composer dependencies are missing" and "requires WooCommerce" notices in `vorgio-for-woocommerce.php` show in German on a German site. Each notice callback calls `load_plugin_textdomain('vorgio-for-woocommerce', false, …/languages)` before rendering; this is safe because it runs on `admin_notices`, after `init`. Pin it with a test that loads the bootstrap without `WooCommerce` and asserts the textdomain call happens inside the notice.
+  - Row 2: `README.md`'s release section gets a short "Before tagging" checklist: set the date of the version in `CHANGELOG.md` and the `readme.txt` changelog, bump version in the three places `release.yml` checks, run `bin/i18n.sh`.
+- **Files:** `vorgio-for-woocommerce.php`; `tests/Unit/BootstrapNoticesTest.php` (new) + `tests/Stubs/wp-functions.php` if a stub is missing; `languages/*` only if `bin/i18n.sh` reports line moves; `README.md`
+- **Verify:** `vendor/bin/pest tests/Unit/BootstrapNoticesTest.php` — the notice loads the textdomain; `bin/i18n.sh --check` — current; `composer lint && composer stan`
+- **Review hardest:** loading the bootstrap file in a test must not define constants or register hooks that leak into other tests (run it in a separate process or guard it). No `__()` before `init`.
+- **Risks:** Plugin Check counts `load_plugin_textdomain` again (warning only, D3). The `.pot` line references move, so `languages/` must be regenerated.
+- **Walkthrough:** none

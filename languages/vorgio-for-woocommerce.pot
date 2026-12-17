@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T11:37:45+00:00\n"
+"POT-Creation-Date: 2026-12-17T11:54:46+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -426,10 +426,10 @@ msgstr ""
 msgid "Vorgio sent a payment reminder for invoice %s."
 msgstr ""
 
-#: vorgio-for-woocommerce.php:37
+#: vorgio-for-woocommerce.php:46
 msgid "Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP."
 msgstr ""
 
-#: vorgio-for-woocommerce.php:67
+#: vorgio-for-woocommerce.php:77
 msgid "Vorgio for WooCommerce requires WooCommerce to be installed and active."
 msgstr ""
