@@ -30,8 +30,8 @@ define('VORGIO_WC_PLUGIN_FILE', __FILE__);
 define('VORGIO_WC_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('VORGIO_WC_PLUGIN_URL', plugin_dir_url(__FILE__));
 
-$autoloader = __DIR__.'/vendor/autoload.php';
-if (! is_file($autoloader)) {
+$vorgio_wc_autoloader = __DIR__.'/vendor/autoload.php';
+if (! is_file($vorgio_wc_autoloader)) {
     add_action('admin_notices', static function (): void {
         echo '<div class="notice notice-error"><p>'
             .esc_html__('Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP.', 'vorgio-for-woocommerce')
@@ -41,7 +41,7 @@ if (! is_file($autoloader)) {
     return;
 }
 
-require_once $autoloader;
+require_once $vorgio_wc_autoloader;
 
 // Compatibility declarations (HPOS, Cart and Checkout blocks) must run on
 // `before_woocommerce_init`.

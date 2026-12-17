@@ -53,10 +53,13 @@ final class Plugin
      * wordpress.org in WP_LANG_DIR still wins; this folder is the fallback the
      * release ZIP ships. Hooked on `init`, since loading or using translations
      * earlier triggers WordPress's "translation loaded too early" notice.
+     * The deprecated second parameter is skipped by naming the third: the
+     * release build rewrites a literal `false` to `\false`, which Plugin
+     * Check reports as an error.
      */
     public function loadTextDomain(): void
     {
-        load_plugin_textdomain('vorgio-for-woocommerce', false, dirname(plugin_basename(VORGIO_WC_PLUGIN_FILE)).'/languages');
+        load_plugin_textdomain('vorgio-for-woocommerce', plugin_rel_path: dirname(plugin_basename(VORGIO_WC_PLUGIN_FILE)).'/languages');
     }
 
     /**

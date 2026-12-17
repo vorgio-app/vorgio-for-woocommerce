@@ -82,7 +82,7 @@ Tagging and submission are out of scope (`sdk-int-11`, `sdk-int-12`). The non-ne
 - **Risks:** `Tested up to` newer than WordPress' current release is an error in Plugin Check. Take the version from `wp core version` in the shop.
 - **Walkthrough:** none
 
-### Step 4 — Make Plugin Check report no errors on the built ZIP and document the release tooling — ⬜ todo
+### Step 4 — Make Plugin Check report no errors on the built ZIP and document the release tooling — ✅ done
 
 - **Goal:** the full Plugin Check run against the built 1.0.0 ZIP in the local shop reports **0 errors**. Every error it raises is fixed in source and never in `build/output/` or `dist/`. Warnings are recorded in the log with a reason. `uninstall.php` is re-checked. `README.md` documents `bin/i18n.sh`, CI, and how `release.yml` turns a tag into a release asset.
 - **Files:** `src/…` — per Plugin Check findings (expected: direct-file-access guards, escaping); `README.md` — Development section; `build/build.sh` / `scoper.inc.php` only if a finding is in the bundled vendor

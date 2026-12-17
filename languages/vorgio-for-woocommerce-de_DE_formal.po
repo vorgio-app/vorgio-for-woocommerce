@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: Vorgio\n"
 "Last-Translator: Vorgio\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-17T11:08:47+00:00\n"
+"PO-Revision-Date: 2026-12-17T11:37:45+00:00\n"
 "POT-Creation-Date: 2026-12-17T11:06:38+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
@@ -151,7 +151,7 @@ msgstr "Rabatt"
 
 #. translators: %s: order number
 #: src/Checkout/LineItemMapper.php:141
-#: src/Checkout/PayloadBuilder.php:67
+#: src/Checkout/PayloadBuilder.php:68
 #, php-format
 msgid "Order %s"
 msgstr "Bestellung %s"
@@ -191,11 +191,11 @@ msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answe
 msgstr "Vorgio-Rechnung %s gehört zu einem Bezahlversuch dieser Bestellung, dessen Antwort verloren ging, und die Bestellung ist fehlgeschlagen. Sie konnte nicht storniert werden: Bitte stornieren Sie sie von Hand in Vorgio."
 
 #: src/Checkout/PayloadBuilder.php:48
-#: src/Checkout/PayloadBuilder.php:174
+#: src/Checkout/PayloadBuilder.php:175
 msgid "Customer"
 msgstr "Kunde"
 
-#: src/Checkout/PayloadBuilder.php:74
+#: src/Checkout/PayloadBuilder.php:75
 #: src/Gateway.php:154
 msgid "Your invoice for order {order_number}"
 msgstr "Ihre Rechnung zur Bestellung {order_number}"
@@ -432,10 +432,10 @@ msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %1$s gesendet, zahl
 msgid "Vorgio sent a payment reminder for invoice %s."
 msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %s gesendet."
 
-#: vorgio-for-woocommerce.php:38
+#: vorgio-for-woocommerce.php:37
 msgid "Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP."
 msgstr "Vorgio for WooCommerce: Die Composer-Abhängigkeiten fehlen. Führen Sie `composer install` aus oder laden Sie ein Release-ZIP herunter."
 
-#: vorgio-for-woocommerce.php:68
+#: vorgio-for-woocommerce.php:67
 msgid "Vorgio for WooCommerce requires WooCommerce to be installed and active."
 msgstr "Vorgio for WooCommerce setzt ein installiertes und aktiviertes WooCommerce voraus."

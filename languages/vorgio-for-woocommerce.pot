@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T11:08:46+00:00\n"
+"POT-Creation-Date: 2026-12-17T11:37:45+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -151,7 +151,7 @@ msgstr ""
 
 #. translators: %s: order number
 #: src/Checkout/LineItemMapper.php:141
-#: src/Checkout/PayloadBuilder.php:67
+#: src/Checkout/PayloadBuilder.php:68
 #, php-format
 msgid "Order %s"
 msgstr ""
@@ -191,11 +191,11 @@ msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answe
 msgstr ""
 
 #: src/Checkout/PayloadBuilder.php:48
-#: src/Checkout/PayloadBuilder.php:174
+#: src/Checkout/PayloadBuilder.php:175
 msgid "Customer"
 msgstr ""
 
-#: src/Checkout/PayloadBuilder.php:74
+#: src/Checkout/PayloadBuilder.php:75
 #: src/Gateway.php:154
 msgid "Your invoice for order {order_number}"
 msgstr ""
@@ -426,10 +426,10 @@ msgstr ""
 msgid "Vorgio sent a payment reminder for invoice %s."
 msgstr ""
 
-#: vorgio-for-woocommerce.php:38
+#: vorgio-for-woocommerce.php:37
 msgid "Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP."
 msgstr ""
 
-#: vorgio-for-woocommerce.php:68
+#: vorgio-for-woocommerce.php:67
 msgid "Vorgio for WooCommerce requires WooCommerce to be installed and active."
 msgstr ""

@@ -64,6 +64,7 @@ final class PayloadBuilder
         $invoice = [
             'tax_rate' => $taxRate,
             'due_offset_days' => (int) ($settings['due_offset_days'] ?? 14),
+            /* translators: %s: order number */
             'subject' => sprintf(__('Order %s', 'vorgio-for-woocommerce'), (string) $order->get_order_number()),
             // With WooCommerce taxes off the order's prices are gross at the fallback rate.
             'positions' => LineItemMapper::map($order, $operationId, wc_tax_enabled() ? null : $taxRate),

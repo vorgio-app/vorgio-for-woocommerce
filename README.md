@@ -41,6 +41,41 @@ The plugin bundles the [`vorgio-app/vorgio-php`](https://github.com/vorgio-app/v
 
 For local development the unscoped vendor is used. Scoping only happens at build time.
 
+`composer build` fails instead of producing an incomplete ZIP when `LICENSE`, `readme.txt`, `uninstall.php` or a compiled translation (`languages/*-de_DE.mo`, `languages/*-de_DE_formal.mo`) is missing from the source tree or the finished ZIP.
+
+### Translations
+
+```bash
+bin/i18n.sh             # extract strings into the .pot, merge them into the de_DE .po, compile the .mo files
+bin/i18n.sh --check     # change nothing; fail when anything in languages/ is stale or incomplete
+```
+
+German is written once, in formal "Sie", in `languages/vorgio-for-woocommerce-de_DE.po`. WordPress has no locale fallback, so the script writes the `de_DE_formal` pair as a generated copy: edit the `de_DE` file and run the script, never the copy. A string with placeholders needs a `/* translators: … */` comment on the line above the call (Plugin Check reports a missing one as an error). The script runs wp-cli's `i18n` commands with a pinned wp-cli version: a matching `wp` on `PATH`, otherwise a checksum-verified phar fetched into the gitignored `.cache/`.
+
+### Plugin Check
+
+Run the official [Plugin Check](https://wordpress.org/plugins/plugin-check/) against the built plugin, not the source tree, in the local shop below. Set `VORGIO_WC_PLUGIN_SRC` for every command, because `wp` runs in its own container that mounts the same folder:
+
+```bash
+composer build
+export VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce
+bin/wp-env.sh up
+bin/wp-env.sh wp plugin install plugin-check --activate
+bin/wp-env.sh wp plugin check vorgio-for-woocommerce
+```
+
+It must report no errors. Fix a finding in `src/` and rebuild; never edit `build/output/` or `dist/`.
+
+### CI and releases
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request against it: `composer test` on PHP 8.2, 8.3, 8.4 and 8.5, `composer stan`, `composer lint`, `bin/i18n.sh --check`, and `composer build`, whose ZIP is uploaded as the workflow artifact `vorgio-for-woocommerce-zip`.
+
+`.github/workflows/release.yml` runs only when a maintainer pushes a tag `v<version>`; it never creates a tag itself. It fails unless the tag matches the plugin header `Version`, `VORGIO_WC_VERSION` and the `Stable tag` in `readme.txt`. Then it runs the tests, builds the ZIP and attaches `vorgio-for-woocommerce-<version>.zip` to the GitHub release for that tag, with generated release notes. To release, bump the version in all three places, add its entry to `CHANGELOG.md` and to the `== Changelog ==` section of `readme.txt`, merge to `main`, and push the tag:
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+
 ### Local WordPress
 
 A Docker stack runs WordPress + WooCommerce with this checkout as the plugin:
