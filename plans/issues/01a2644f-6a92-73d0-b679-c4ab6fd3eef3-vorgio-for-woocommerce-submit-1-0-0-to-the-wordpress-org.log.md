@@ -380,3 +380,7 @@ Planning signal: none
 - `composer build` → `dist/vorgio-for-woocommerce-1.0.1.zip`; scoped autoloader loads `Vorgio\WooCommerce\Plugin` and the scoped `VorgioClient`.
 - `composer stan` → `[OK] No errors`.
 - Deploy task: `deploy/pending/01a2644f-6a92-73d0-b679-c4ab6fd3eef3-tag-v1-0-1-and-submit-its-release-zip-to-wordpress-org.md` (manual).
+
+## Decision (2026-12-20)
+
+**Resolve before the submission (user's decision).** This overrides D1's "resolves once submitted". The tag v1.0.1 and the submission are tracked in the deploy task.
