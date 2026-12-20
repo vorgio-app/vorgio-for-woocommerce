@@ -206,3 +206,75 @@ Goal: all five files in `.wordpress-org/` (and only those), sources in `tools/wp
 ## Step 2 — approved (2026-12-20)
 
 snagio: ticked
+commit: 8e38d63
+
+## Step 3 — started (2026-12-20)
+
+base_sha: 8e38d63792e62304c8718a457d46291516d106b6
+mode: fresh
+dirty: plans/issues/01a2644f-6a92-73d0-b679-c4ab6fd3eef3-vorgio-for-woocommerce-submit-1-0-0-to-the-wordpress-org.log.md
+
+## Step 3 — implemented (2026-12-20)
+
+base_sha: 8e38d63792e62304c8718a457d46291516d106b6
+
+### Changed
+- `tools/wporg-screenshots/playwright.config.ts` — own config that spreads the e2e config (same stub `webServer`, throwaway token/secret, workers 1) and overrides `testDir`/`testMatch`, `outputDir` (`test-results/wporg-screenshots`), absolute `globalSetup`/`globalTeardown` and the stub's `cwd` (the e2e config names them relative to the repo root); viewport 1280×900; refuses `E2E_TARGET=vorgio` so no real account's invoice data can land in a picture.
+- `tools/wporg-screenshots/screenshots.spec.ts` — four tests, one per `readme.txt` caption, reusing `tests/e2e/support/*`: (1) settings with `api_base_url` set to the shipped default `https://vorgio.app` for the picture and restored via `backend.configureGateway()` in `finally`; asserts token and secret inputs are `type=password`, value `''`, placeholder "Stored — leave empty to keep"; (2) block checkout as the suite's fictitious guest; (3) classic checkout as the fixture customer Erika Mustermann; (4) classic order → `invoice.sent` → `invoice.paid` from the stub, admin order screen with panel number, "View in Vorgio →" link and both webhook notes asserted. `capture()` grows the viewport to the page height before the shot (a `fullPage` shot cuts the fixed wp-admin menu off at 900 px).
+- `.wordpress-org/screenshot-{1..4}.png` — output, 1280 px wide, checked by eye against each caption.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up && npx playwright test --config=tools/wporg-screenshots/playwright.config.ts → 4 passed (2.5m)
+npx playwright test --list (e2e config) → Total: 13 tests in 10 files; 0 lines match "wporg" (the suite does not reach tools/)
+composer stan → [OK] No errors
+```
+Screenshot run above → 4 passed (2.5m) · tree 9378cb28f5510345ff901bda1db46992e60c4e90
+Pictures read back after the last run: 1 shows token and secret fields empty with the "Stored" placeholder, base URL https://vorgio.app, trigger, status, email subject/body; 2 shows "Pay by invoice" selected in the block checkout (guest Max Muster, guest@example.test); 3 the classic checkout with "Pay by invoice" and its description (Erika Mustermann, customer@example.test); 4 the HPOS order screen with "Number: STUB-0001", "View in Vorgio →" and the three Vorgio notes (issued, sent, paid).
+No PHP changed, so `composer format`/`composer lint` have nothing to run on; the repo has no TS linter/tsc.
+tree: 9378cb28f5510345ff901bda1db46992e60c4e90
+
+### Self-critique
+- Two shop tweaks were needed for clean pictures, both real state, not DOM edits: test 4 switches the three WooCommerce order mails (`new_order`, `customer_on_hold_order`, `customer_processing_order`) off and restores their previous `enabled` flags in `finally` — otherwise the notes list is interleaved with "Email … failed to send" (the Docker shop has no mail server); and it sets admin user meta `_wc_egg_opted_out=1`, because WooCommerce 11.4's first-order "Cha-ching" modal (OrderMilestoneEasterEgg) covered the order screen. That meta is not restored (dev shop only, harmless, cleared by `reset`) — the e2e suite is unaffected because it never screenshots the admin.
+- Test 1 shows `https://vorgio.app` rather than the stub URL by saving the default into the settings for the duration of the shot; I rejected writing the value into the input via JS because then the picture would not be the page WordPress rendered.
+- Least sure: the PNGs are not byte-stable across runs (dates, order numbers), so every re-run produces a diff; and screenshot 1 is tall (1633 px) and 3 very tall (~2440 px) because they are full pages — wordpress.org accepts any size, but a cropped viewport might read better in the listing.
+- The global teardown leaves `api_base_url` as `.env` defines it, as after the e2e suite (confirmed: `https://vorgio.app` after the run).
+
+### Pressure-test questions for the reviewer
+1. Does any screenshot show a secret or real person's data? Open `.wordpress-org/screenshot-1.png` (token/secret must be empty with the placeholder) and `screenshot-4.png` (only Erika Mustermann / customer@example.test, STUB-0001).
+2. Is the e2e suite truly unable to pick up `tools/wporg-screenshots/screenshots.spec.ts` (`npx playwright test --list` with the default config)?
+3. Do the `finally` blocks restore the gateway base URL and the WooCommerce order mail flags if a test fails mid-way?
+
+## Step 3 — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: the four PNGs (1280 px wide; 1633/1070/2444/1855 px tall) opened and read against the readme.txt captions: 1 settings with token, secret, trigger and email fields; 2 block checkout; 3 classic checkout; 4 HPOS order screen with "Number: STUB-0001", "View in Vorgio →" and the issued/sent/paid notes. Captions 2/3 quote "Pay by invoice (Vorgio)" while the checkout shows the title "Pay by invoice"; that is the method name readme.txt, README.md and CHANGELOG.md use throughout, so it stays · Verify: screenshot run `4 passed (2.5m)` (logged, tree match); `npx playwright test --list` (e2e config) → 13 tests in 10 files, 0 lines match "wporg"; `--list` with the screenshot config → 4 tests in 1 file · `composer stan` → [OK] No errors · Conventions: Non-negotiables (Secrets/PII: no token, secret or real person in any picture; default host https://vorgio.app shown), Tests & hygiene (no PHP changed, no Pest test due), Static analysis · Scope: only tools/wporg-screenshots/* and .wordpress-org/screenshot-*.png; build/build.sh copies an allowlist, so neither tools/ nor .wordpress-org/ reaches the ZIP; test-results/ is gitignored · Self-critique: the mail flags are restored in `finally`; `_wc_egg_opted_out` left set is harmless (dev shop only, cleared by `reset`, the e2e suite never shots the admin); PNGs not byte-stable is expected; tall full-page shots are allowed by wordpress.org (no change needed) · Risks: global teardown reused (`wp-env.sh gateway` + GATEWAY_DEFAULTS), E2E_TARGET=vorgio refused · Walkthrough: n/a (none).
+
+### Answers to the pressure-test questions
+1. No. screenshot-1.png shows both the token and secret inputs empty with the placeholder "Stored — leave empty to keep" (the spec also checks type=password, value ''). screenshot-4.png shows only Erika Mustermann / Musterweg 2, 10117 Berlin / customer@example.test, STUB-0001 and the Docker-internal IP 192.168.65.1. screenshot-2.png shows the fictitious guest Max Muster / guest@example.test.
+2. Yes. The e2e config has `testDir: 'tests/e2e'`, and `npx playwright test --list` lists 13 tests in 10 files with 0 lines matching "wporg".
+3. Yes. Test 1 calls `backend.configureGateway()` in `finally`, which points the gateway back at the stub, and the global teardown then resets it to .env and GATEWAY_DEFAULTS whatever happened. Test 4 calls `setOrderEmails(emailsBefore)` in `finally`. `patchGatewaySettings` and the first `setOrderEmails` run before their `try`, so if they throw nothing has been changed yet that would need undoing.
+
+## Step 3 — approved (2026-12-20)
+
+snagio: ticked

@@ -58,7 +58,7 @@ submission runbook in README.md. Everything after approval goes to a follow-up i
 - **Risks:** fonts differ between machines. The banner uses a font bundled with the source or a system-safe stack, so a re-render does not shift the layout.
 - **Walkthrough:** none
 
-### Step 3 — Capture the four readme.txt screenshots from the Docker shop — ⬜ todo
+### Step 3 — Capture the four readme.txt screenshots from the Docker shop — ✅ done
 
 - **Goal:** `.wordpress-org/screenshot-1.png` … `screenshot-4.png` match the four captions in `readme.txt` `== Screenshots ==`: gateway settings, block checkout, classic checkout, and the order screen with invoice number, "View in Vorgio" link and webhook notes. They come from a Playwright spec with its own config that reuses `tests/e2e/support/*` and the stub, so the order screen shows a real invoice flow and no real customer data or token.
 - **Files:** `tools/wporg-screenshots/playwright.config.ts` — own config (same stub `webServer` as `playwright.config.ts`, `testDir` here, so the e2e suite never picks it up); `tools/wporg-screenshots/screenshots.spec.ts` — places a classic order, fires `invoice.sent`, captures the four views at 1280 px width; `.wordpress-org/screenshot-{1..4}.png` — output.
