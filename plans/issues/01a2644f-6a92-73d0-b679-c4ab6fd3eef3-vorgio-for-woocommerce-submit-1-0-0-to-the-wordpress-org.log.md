@@ -131,3 +131,78 @@ Goal (amended by the logged Decision: no errors, only the 2 accepted textdomain 
 ## Step 1 — approved (2026-12-20)
 
 snagio: ticked
+commit: 8abb361
+
+## Step 2 — started (2026-12-20)
+
+base_sha: 8abb361d2a208763195eb7dc86fb62ff7c62fb62
+mode: fresh
+dirty: plans/issues/01a2644f-6a92-73d0-b679-c4ab6fd3eef3-vorgio-for-woocommerce-submit-1-0-0-to-the-wordpress-org.log.md
+
+## Step 2 — implemented (2026-12-20)
+
+base_sha: 8abb361
+
+### Changed
+- `tools/wporg-assets/icon.svg` — directory icon source: the vorgio-app logo (`app-logo-icon.blade.php`) with `--color-accent` filled in as `#4F62E5`, scaled to 75 % on the accent tint `#E5E8FB`
+- `tools/wporg-assets/banner.html` — banner source at 772×250 CSS px: indigo gradient, label "Vorgio for WooCommerce" and the claim "Pay by invoice (Kauf auf Rechnung) for WooCommerce" (first clause of the readme.txt short description) in the top-left band, logo on the right; bottom-left left plain for the directory's name overlay
+- `tools/wporg-assets/fonts/Geist.woff2`, `tools/wporg-assets/fonts/OFL.txt` — Geist copied from `../vorgio-app/resources/fonts` with its SIL OFL 1.1 licence, so a re-render does not depend on system fonts
+- `tools/wporg-assets/render.mjs` — Playwright Chromium (from `@playwright/test`) renders icon PNGs 128/256 and the banner at device scale 1 and 2, copies `icon.svg`; aborts when the bundled Geist face is not `loaded` (`document.fonts.check()` alone answers true for undeclared families)
+- `.wordpress-org/icon.svg`, `icon-128x128.png`, `icon-256x256.png`, `banner-772x250.png`, `banner-1544x500.png` — rendered output, committed
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+node tools/wporg-assets/render.mjs && for f in .wordpress-org/*.png; do sips -g pixelWidth -g pixelHeight "$f"; done
+→ banner-1544x500.png 1544x500 · banner-772x250.png 772x250 · icon-128x128.png 128x128 · icon-256x256.png 256x256
+font guard: with fonts/Geist.woff2 moved away → `Error: …banner.html: font "Geist" did not load; …` exit=1 (restored afterwards)
+re-render: md5 of all four PNGs identical across two runs → "re-render byte-identical"
+build/build.sh copies REQUIRED_FILES + src/vendor/assets/languages/composer.json by name → nothing of tools/ or .wordpress-org/ reaches the ZIP
+composer stan → [OK] No errors
+```
+No PHP changed: Pest, `composer format`/`lint` not applicable.
+tree: 051833c9b1e91fc16ce4c61c568a364a801c67e5
+
+### Self-critique
+- The icon is the logo on a light tint rather than a solid indigo tile: on the white directory page the tint keeps a visible square edge while the logo stays in its real colours. A solid tile with a white logo is the alternative if the maintainer prefers more contrast.
+- The banner repeats "Vorgio for WooCommerce" as a small label even though the directory overlays the name; the step asked for the name on the banner, and the label sits top-left, clear of the overlay.
+- Claim uses only the first clause of the short description; the rest ("issues a numbered invoice …") is too long for the banner. No guarantee/BNPL wording, consistent with the FAQ.
+- Least sure: how far up the directory's name overlay reaches on narrow viewports; text ends at ~125 of 250 px, so the lower half is free.
+
+### Pressure-test questions for the reviewer
+1. Does `render.mjs` produce exactly the five files the plan names and nothing else in `.wordpress-org/`?
+2. Is the Geist bundling (woff2 + OFL.txt) licence-clean for a GPL repo (OFL fonts may be bundled, not sold alone)?
+3. Is the bottom-left of both banners free of text?
+
+## Step 2 — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: all five files in `.wordpress-org/` (and only those), sources in `tools/wporg-assets/` · Verify: `node tools/wporg-assets/render.mjs` boots Chromium → (logged, tree match: 051833c9b1e91fc16ce4c61c568a364a801c67e5); `sips` re-run on the committed PNGs myself → 1544x500, 772x250, 128x128, 256x256 · `composer stan` → [OK] No errors · conventions: Non-negotiables (no placeholder host, no release/submit action), Tests & hygiene (no PHP changed, no Pest needed), Static analysis · icon geometry and colours checked against `../vorgio-app/resources/views/components/app-logo-icon.blade.php` and `app.css` (`--accent-indigo` #4F62E5, `-deep` #3D4FCC, `-tint` #E5E8FB) · claim is the verbatim first clause of readme.txt line 13; no guarantee/BNPL wording (FAQ line 49–51) · `build/build.sh` copies by name (REQUIRED_FILES, src, vendor, assets, languages, composer.json) → tools/ and .wordpress-org/ stay out of the ZIP · banner and icon PNGs viewed · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Yes: `render.mjs` writes icon-128/256, banner-772x250, banner-1544x500 and copies icon.svg; `ls .wordpress-org` shows exactly those five files.
+2. Yes: `fonts/Geist.woff2` and `fonts/OFL.txt` are byte-identical to `../vorgio-app/resources/fonts/`; OFL 1.1 allows bundling and redistribution with any software as long as the licence travels with it and the font is not sold on its own. The font is unmodified, so the Reserved Font Name clause does not apply.
+3. Yes: in the rendered 772x250 banner the text ends around y≈125 and the logo sits on the right; the bottom-left quadrant is plain gradient. The 1544x500 render is the same page at device scale 2.
+
+## Step 2 — approved (2026-12-20)
+
+snagio: ticked

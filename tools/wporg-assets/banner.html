@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vorgio for WooCommerce: directory banner</title>
+<!--
+    Source of .wordpress-org/banner-772x250.png and banner-1544x500.png, rendered by
+    render.mjs at 772×250 CSS pixels (device scale 1 and 2).
+
+    The directory lays the plugin name over the bottom-left of the banner, so the
+    text sits in the top-left band and the bottom-left stays plain background.
+    Geist is bundled in fonts/ (SIL OFL 1.1) so a re-render on another machine keeps
+    the layout; render.mjs refuses to render when it did not load.
+-->
+<style>
+    @font-face {
+        font-family: 'Geist';
+        font-style: normal;
+        font-weight: 100 900;
+        src: url('fonts/Geist.woff2') format('woff2-variations');
+    }
+
+    html, body {
+        margin: 0;
+        padding: 0;
+    }
+
+    .banner {
+        position: relative;
+        width: 772px;
+        height: 250px;
+        overflow: hidden;
+        background: linear-gradient(120deg, #3D4FCC 0%, #4F62E5 60%, #6A7BEE 100%);
+        font-family: 'Geist', sans-serif;
+        color: #FFFFFF;
+    }
+
+    .copy {
+        position: absolute;
+        top: 34px;
+        left: 40px;
+        width: 470px;
+    }
+
+    .name {
+        margin: 0 0 10px;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #E5E8FB;
+    }
+
+    .claim {
+        margin: 0;
+        font-size: 30px;
+        font-weight: 650;
+        line-height: 1.18;
+        letter-spacing: -0.01em;
+    }
+
+    .logo {
+        position: absolute;
+        top: 35px;
+        right: 56px;
+        width: 180px;
+        height: 180px;
+    }
+</style>
+</head>
+<body>
+<div class="banner">
+    <div class="copy">
+        <p class="name">Vorgio for WooCommerce</p>
+        <p class="claim">Pay by invoice (Kauf auf Rechnung) for WooCommerce</p>
+    </div>
+    <svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect x="3" y="2" width="22" height="28" rx="3" fill="#E5E8FB" />
+        <rect x="7" y="6" width="22" height="24" rx="3" fill="#FFFFFF" stroke="#E5E8FB" stroke-width="1.5" />
+        <line x1="11" y1="13" x2="22" y2="13" stroke="#4F62E5" stroke-width="1.5" stroke-linecap="round" />
+        <line x1="11" y1="18" x2="22" y2="18" stroke="#4F62E5" stroke-width="1.5" stroke-linecap="round" />
+        <line x1="11" y1="23" x2="18" y2="23" stroke="#4F62E5" stroke-width="1.5" stroke-linecap="round" />
+    </svg>
+</div>
+</body>
+</html>

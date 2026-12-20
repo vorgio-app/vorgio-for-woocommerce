@@ -49,7 +49,7 @@ submission runbook in README.md. Everything after approval goes to a follow-up i
 - **Risks:** a `src/` change means a 1.0.1 ZIP for the submission (D5); the classmap check in `build.sh` must still pass.
 - **Walkthrough:** none
 
-### Step 2 — Render the directory icon and banners from a source in the repo — ⬜ todo
+### Step 2 — Render the directory icon and banners from a source in the repo — ✅ done
 
 - **Goal:** `.wordpress-org/` holds `icon.svg`, `icon-128x128.png`, `icon-256x256.png`, `banner-772x250.png` and `banner-1544x500.png`. A script renders the PNGs from `tools/wporg-assets/` (an SVG icon based on the Vorgio logo `../vorgio-app/resources/views/components/app-logo-icon.blade.php` with its indigo accent filled in, and an HTML banner with the plugin name and the one-line claim from `readme.txt`).
 - **Files:** `tools/wporg-assets/icon.svg`, `tools/wporg-assets/banner.html` — sources (outside `.wordpress-org/`, so the deploy copies only finished assets to SVN); `tools/wporg-assets/render.mjs` — renders them with Playwright at exact pixel sizes; `.wordpress-org/*.png`, `.wordpress-org/icon.svg` — output, committed.
