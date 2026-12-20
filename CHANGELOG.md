@@ -31,6 +31,7 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 - Checkouts are accepted by the Vorgio API again. Each invoice position now carries the id, date and description the API requires, and its amount is the line total, so a line with quantity 2 is invoiced twice. A retried checkout sends the same positions, so it never creates a second invoice.
 - A webhook delivered twice changes the order only once (no second note or status change).
 - An invoice whose total differs from the order total (Vorgio drops the VAT for a Kleinunternehmer team) no longer lets the order move on. The order stays on-hold, also after `invoice.sent`, with a private order note naming both totals.
+- The gateway settings page no longer sends the stored API token and webhook secret to the browser. Both fields stay empty and say "Stored — leave empty to keep"; saving them empty keeps the stored values, a new value replaces them.
 - The block checkout shows the default title and description while the gateway settings were never saved with texts, instead of an empty label.
 - `invoice.paid` stores the invoice number as the order's transaction ID.
 - A fulfilment trigger other than "On invoice paid" behaves like the default "On invoice sent".

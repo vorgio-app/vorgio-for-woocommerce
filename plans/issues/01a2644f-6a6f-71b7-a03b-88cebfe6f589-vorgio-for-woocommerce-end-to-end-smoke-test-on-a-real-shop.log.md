@@ -882,3 +882,33 @@ Goal: version 1.0.0 in all three places (plugin header `Version: 1.0.0`, `VORGIO
 ## Step 4 — approved (2026-12-20)
 
 snagio: ticked
+commit: 34ce86a
+
+## Browser test (2026-12-20)
+
+- **Result:** BLOCKED — release ZIP v1.0.0 passes TC-1–4 and TC-6–9 on the reset shop against vorgio.app test mode; TC-5 (cancel in Vorgio) needs the vorgio.app UI
+- **Guide:** plans/issues/browser-tests/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.md
+- **Base URL / roles:** http://localhost:8080 · guest, customer, admin
+- **AC source:** plan + snapshot 2026-12-20
+- **Tested by:** Claude (Playwright MCP) for TC-1–TC-5; throwaway headless Playwright scripts (tier 2) for TC-6–TC-9 after the MCP's clicks stopped reaching the checkout and login
+
+| TC | AC (short) | Status | Evidence |
+|---|---|---|---|
+| TC-1 | release lists the ZIP; installs and activates | PASS | one asset `vorgio-for-woocommerce-1.0.0.zip` (379916 bytes); Plugins row active, Version 1.0.0; shop ZIP sha256 = release ZIP |
+| TC-2 | scenario 1, classic, logged-in, HPOS on, English | PASS | order 16 on-hold, one invoice TEST-2026-12-19, panel "Number: TEST-2026-12-19", mismatch note (19.99 vs 23.79 EUR) and "…was sent. The order stays on hold…" via the tunnel; mail history not checked (vorgio.app UI) |
+| TC-3 | scenario 2, block, guest; default label | PASS | "Pay by invoice" + default description with no stored title/description; order 17 on-hold, one invoice TEST-2026-12-20 |
+| TC-4 | scenario 3, paid → order paid | PASS | `mark-paid` → "Vorgio marked invoice TEST-2026-12-19 as paid. … On hold to Processing."; transaction id TEST-2026-12-19, paid date set |
+| TC-5 | scenario 4, cancel in Vorgio | BLOCKED | needs the vorgio.app UI: token lacks `invoices:cancel` (01a2930c-8354-7007-a7b2-46061bb98d8c); passed on the source ZIP in Step 2 |
+| TC-6 | scenarios 5 + 6, wrong token; retry | PASS | wrong token via settings form → notice "We could not issue your invoice. …", orders 18/19 failed with 401 note, no invoice; token restored, retry on the same page → order 19, one invoice TEST-2026-12-21 |
+| TC-7 | scenario 7, 7 % product; mixed cart | PASS | order 20: rate 7.0 sent, invoice TEST-2026-12-22 (1000 cents, mismatch note); mixed cart: no Vorgio option on classic or block checkout |
+| TC-8 | scenario 8, HPOS off, German | PASS | order 21 on `post.php?post=21`, panel "Vorgio-Rechnung / Nummer: TEST-2026-12-23", plugin notes German; checkout label is the stored English title from TC-6's save |
+| TC-9 | scenario 9, deactivate + delete | PASS | deactivate keeps settings; "Löschen" + confirm → "…erfolgreich gelöscht.", settings absent, files gone; release ZIP reinstalled (`bin/wp-env.sh up`) |
+
+Shop left: release ZIP active (1.0.0), HPOS on, en_US, gateway on https://vorgio.app from `.env` (token and secret set, not printed). Tunnel untouched.
+
+### Carry forward
+- observation · `tests/e2e/support/backend.ts` `VorgioBackend.event()` — vorgio.app now answers `POST /api/v1/invoices/{id}/mark-paid` without an `Idempotency-Key` header with 400 "Idempotency-Key header is required for POST requests." (seen in TC-4, passed with the header); the e2e suite's vorgio target sends none, so its paid/cancel scenarios would throw instead of run against vorgio.app (the stub target is unaffected) (guide TC-4)
+
+## Full suite (2026-12-20)
+
+- **Result:** GREEN — reported by the maintainer (`composer test`)
