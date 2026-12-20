@@ -1,0 +1,17 @@
+{
+    "name": "vorgio-for-woocommerce-e2e",
+    "private": true,
+    "description": "End-to-end suite for Vorgio for WooCommerce: drives the local Docker shop (bin/wp-env.sh, ZIP mode) through the smoke-test scenarios against a stubbed Vorgio API.",
+    "license": "GPL-2.0-or-later",
+    "type": "module",
+    "scripts": {
+        "test:e2e": "playwright test"
+    },
+    "devDependencies": {
+        "@playwright/test": "1.66.1",
+        "@types/node": "^22.0.0"
+    },
+    "engines": {
+        "node": ">=20"
+    }
+}

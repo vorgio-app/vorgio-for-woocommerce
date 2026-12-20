@@ -20,7 +20,8 @@
 # The mode is kept in .wp-env/ until the next `reset`, so later commands need no variable;
 # `up` with a new VORGIO_WC_PLUGIN_ZIP reinstalls that ZIP over the old one.
 #
-# Gateway settings come from .env (gitignored), read as plain KEY=VALUE lines:
+# Gateway settings come from .env (gitignored), read as plain KEY=VALUE lines; a variable
+# set in the environment wins over its .env line:
 #   VORGIO_WC_API_TOKEN      a test-mode token from the local app (act_…)
 #   VORGIO_WC_WEBHOOK_SECRET optional, from the webhook registered in the local app
 #   VORGIO_WC_BASE_URL       optional, default http://host.docker.internal:8000
@@ -211,10 +212,12 @@ use_zip() {
     cp "$VORGIO_WC_PLUGIN_ZIP" "$ZIP_STATE_FILE"
 }
 
+# A variable already set in the environment wins over .env: the e2e suite points the
+# gateway at its stub that way without touching .env.
 gateway() {
-    VORGIO_WC_API_TOKEN="$(env_value VORGIO_WC_API_TOKEN)"
-    VORGIO_WC_WEBHOOK_SECRET="$(env_value VORGIO_WC_WEBHOOK_SECRET)"
-    VORGIO_WC_BASE_URL="$(env_value VORGIO_WC_BASE_URL)"
+    VORGIO_WC_API_TOKEN="${VORGIO_WC_API_TOKEN:-$(env_value VORGIO_WC_API_TOKEN)}"
+    VORGIO_WC_WEBHOOK_SECRET="${VORGIO_WC_WEBHOOK_SECRET:-$(env_value VORGIO_WC_WEBHOOK_SECRET)}"
+    VORGIO_WC_BASE_URL="${VORGIO_WC_BASE_URL:-$(env_value VORGIO_WC_BASE_URL)}"
     export VORGIO_WC_API_TOKEN VORGIO_WC_WEBHOOK_SECRET VORGIO_WC_BASE_URL
 
     echo "==> Writing the Vorgio gateway settings"

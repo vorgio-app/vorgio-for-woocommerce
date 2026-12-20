@@ -12,3 +12,6 @@
 .env
 .playwright-mcp/
 /.wp-env/
+/node_modules/
+/test-results/
+/playwright-report/

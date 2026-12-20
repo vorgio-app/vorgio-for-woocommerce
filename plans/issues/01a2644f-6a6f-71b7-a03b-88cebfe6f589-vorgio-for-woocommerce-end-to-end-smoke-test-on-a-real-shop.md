@@ -99,7 +99,7 @@ The plugin has only ever run against the stubs in `tests/Stubs`; it has never be
 - **Risks:** the vorgio.app team is `vat_exempt`, so every smoke order now takes the #1 path — good for the check, but scenario 3's status moves must still be shown on a matching total (taxes off + fallback 0 in the shop for that run).
 - **Walkthrough:** full (block checkout), short (order edit screen, note and transaction id), short (classic checkout)
 
-### Step 3c — Automated e2e suite for the nine smoke scenarios — ⬜ todo
+### Step 3c — Automated e2e suite for the nine smoke scenarios — ✅ done
 
 - **Goal:** the Triage's #6, overruled to `fix` by the maintainer: a Playwright suite under `tests/e2e/` that drives the Docker shop (`bin/wp-env.sh`, ZIP mode) through the nine scenarios of the README's "Smoke test before a release" checklist, against a **stubbed Vorgio API** by default (a small local HTTP stub answering `POST /api/v1/checkouts`, the cancel and invoice endpoints, and sending signed webhooks with `VORGIO_WC_WEBHOOK_SECRET`), and optionally against vorgio.app test mode (`E2E_TARGET=vorgio`, needs the tunnel; never in CI). One `composer`/`npm` script runs it; README documents it next to the checklist.
 - **Files:** `tests/e2e/*` (specs, stub server, helpers), `package.json` + lock (Playwright as dev dependency), `playwright.config.*`, `bin/wp-env.sh` (only if a hook for the stub's base URL is needed), `README.md`, `.github/workflows/ci.yml` (an e2e job against the stub, Docker on the runner).

@@ -699,3 +699,93 @@ Divergence: predicted the stored `payment_method_title` might be empty like the 
 ## Step 3b — approved (2026-12-20)
 
 snagio: ticked
+commit: e649fd4
+
+## Step 3c — started (2026-12-20)
+
+base_sha: e649fd495af1202059e9b27407741b665f254d0f
+mode: fresh
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.log.md
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.md
+
+## Step 3c — implemented (2026-12-20)
+
+base_sha: e649fd495af1202059e9b27407741b665f254d0f
+
+### Changed
+- `tests/e2e/stub/server.mjs`: a Vorgio API stub with no dependencies. It serves `POST /api/v1/checkouts` (`data` envelope, InvoiceResource fields, Bearer 401 `Unauthenticated.`, Idempotency-Key replay and 409 `idempotency-key-conflict`), `GET /api/v1/invoices` (`metadata[wc_order_id]`) and `POST /api/v1/invoices/{id}/cancel` (Stornorechnung). It never sends a webhook on its own: control routes under `/__stub/` build `invoice.sent|paid|cancelled|reminder_sent` and sign them like DispatchWebhook (`t=<unix>,v1=hmac(t.body)`). It answers its own errors with 418, never 5xx, because the SDK would retry a 5xx.
+- `tests/e2e/01-…09-*.spec.ts`: one spec per README smoke scenario. Each asserts the real outcome: order status, note texts, transaction id, `_vorgio_*` meta, the backend's invoice count and total, and its checkout requests (status, one Idempotency-Key, replay).
+- `tests/e2e/00-webhook-signature.spec.ts` (stub only): no signature, another secret, the signature of another body and a timestamp 600 s old each get 400 and leave the order unchanged; the correctly signed body gets 200 and moves the order. This proves the stub's signing passes the real `Webhooks::constructEvent`.
+- `tests/e2e/support/{wp,shop,backend,pages,fixtures}.ts`: WP-CLI through `bin/wp-env.sh` (PHP input base64-encoded; secrets only as env vars to `gateway`), order state read through the WC CRUD API, and a `Backend` with two implementations (stub, or vorgio.app via `E2E_TARGET=vorgio`, which reads `.env` without printing it and skips with a reason on a 403 for mark-paid or cancel). Page helpers: login by posting the wp-login form, classic and block checkout. An auto fixture resets the non-secret gateway defaults before each test and skips when Docker is missing.
+- `tests/e2e/global-setup.ts` / `global-teardown.ts`: setup checks Docker (skip, not fail), ZIP mode and that the shop answers. It reinstalls the ZIP if an earlier run stopped in spec 9, then sets HPOS on, en_US and points the gateway at the backend. Teardown runs `bin/wp-env.sh gateway` with no overrides, so the shop is left on `.env`.
+- `playwright.config.ts`: workers 1, retries 0, file order, `webServer` = stub (stub mode only). It makes up a random token and webhook secret per run, so the stub never sees a real one.
+- `package.json` + `package-lock.json`: `@playwright/test` 1.66.1 and `@types/node` as dev dependencies; script `npm run test:e2e`.
+- `bin/wp-env.sh`: in `gateway()`, a `VORGIO_WC_*` variable already set in the environment wins over `.env`. This is the stub's base-URL hook the plan allowed. Header comment updated.
+- `.github/workflows/ci.yml`: new `e2e` job. It runs composer build, `VORGIO_WC_PLUGIN_ZIP=… bin/wp-env.sh up`, `npx playwright install --with-deps chromium` and `npm run test:e2e`, and uploads the report as `e2e-report` on failure. Timeout 30 min, no retries.
+- `README.md`: an "End-to-end suite" section next to the checklist (stub default, what it changes in the shop, the env override, `E2E_TARGET=vorgio` never in CI). The CI paragraph names the e2e job.
+- `.gitignore`: `/node_modules/`, `/test-results/`, `/playwright-report/`.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- infra · S · `.github/workflows/ci.yml` `e2e` job — not proven on a runner. That needs a push, which the maintainer does; the job may need tuning there (host-gateway reachability of the stub on port 8099, WooCommerce download time) — over budget (needs a push)
+- infra · S · `tests/e2e/support/backend.ts` `VorgioBackend` — `E2E_TARGET=vorgio` never ran (the maintainer's constraint: not against vorgio.app unless Verify requires it). Scenario 1 will fail there on the current Kleinunternehmer test team by design (the returned-total note), and cancel will skip until vorgio.app has `invoices:cancel` (`01a2930c-8354-7007-a7b2-46061bb98d8c`) — decision (maintainer runs it)
+- design · S · Store API double submit (6b from Step 2) — not covered by a spec; it is WooCommerce behaviour that creates a second order — unrelated
+
+### Verification
+```
+npx playwright test tests/e2e/00-webhook-signature.spec.ts … tests/e2e/09-deactivate-and-delete.spec.ts   (all 10 spec files, stub)
+→ 13 passed (6.7m)
+composer stan → [OK] No errors
+composer lint → "files":[] (no PHP changed)
+bash -n bin/wp-env.sh → ok
+npx -p typescript@5 tsc --noEmit --strict --moduleResolution bundler playwright.config.ts tests/e2e/*.ts tests/e2e/support/*.ts → no errors (one-off; typescript is not a dependency)
+```
+npx playwright test <the 10 spec files> → 13 passed (6.7m) · tree f3a83f7d6f42146841ca6929b0840cd5f22ea314
+Verify narrowed: the "suite" ran as its 10 spec files named one by one (the scoped-tests hook refuses `npm run test:e2e`). They are the whole suite, all new in this step.
+CI job: not run. Proving it needs a pushed branch, which is left to the maintainer.
+After the run: gateway base URL https://vorgio.app, token and secret hashes equal to `.env` (sha256 prefixes 93758d907052 / 4631c846f3f3, unchanged from before the step), trigger `invoice.sent`, en_US, HPOS on, plugin active (reinstalled from `.wp-env/plugin.zip` by spec 9). The stub's port 8099 is free and no browser is left open.
+tree: f3a83f7d6f42146841ca6929b0840cd5f22ea314
+
+### Self-critique
+- The plan said the stub signs with `VORGIO_WC_WEBHOOK_SECRET`. I used a random `E2E_WEBHOOK_SECRET` per run, written into the shop through the same `gateway()` path, so the real vorgio.app secret from `.env` never reaches the stub or CI. The verification is the plugin's own, with no bypass (spec 00).
+- In the stub, `invoice.sent` waits for the spec instead of following the checkout by itself. That makes the on-hold state assertable without a race. In vorgio mode the event comes by itself, so the specs check the "queued" note instead of the on-hold status.
+- Debugged during the step: logging in by typing raced wp-login's focus script (fields cleared), so the helpers now post the form. The classic place-order matched a stale notice from the previous attempt, so old notice groups are removed before clicking. Node's keep-alive on the stub gave ECONNRESET, so the stub sends `connection: close`.
+- Least sure: the CI job on a Linux runner (Docker reaching the host stub through `host-gateway`, `--with-deps` time), and that the stub's invoice arithmetic (net + round(net × rate)) matches the app for every case; it matches `OrderTaxRate::invoiceTotalCents`, which mirrors the app.
+- Spec 9 deletes the plugin; afterAll and global-setup both reinstall it from the ZIP, so a run aborted in between heals on the next run.
+
+### Pressure-test questions for the reviewer
+1. Spec 00: does the stub really sign the exact bytes it posts? Can a delivery with an empty or foreign signature get anything but 400 from `WebhookController::handle`?
+2. Do any secrets reach argv or logs? `patchGatewaySettings` (argv, base64) only ever gets the trigger and the dummy `act_e2e_wrong_token`; real values only go through `wpEnv(['gateway'], env)`, and `gateway()` prints only "set".
+3. Do the specs assert outcomes, not page loads? Spec 06 checks the statuses [401, 201, 201 replayed] under one Idempotency-Key and exactly one invoice; spec 04 checks one Stornorechnung; spec 03 checks the transaction id.
+4. Does the `gateway()` env-override change any existing workflow? A maintainer with `VORGIO_WC_*` exported in the shell now gets those values over `.env`; this is documented in the header and the README.
+
+## Step 3c — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none (the implementer's three carry forwards stand: the CI `e2e` job is unproven until it runs on a pushed branch, `E2E_TARGET=vorgio` has never run, and the Store API double submit has no spec)
+
+### Checked
+Goal: one spec per README scenario 1–9 plus 00 (signature), a stub with no dependencies, `npm run test:e2e`, a README section, a CI job, and the `gateway()` env override, as Files allows · Verify: tree MATCH, so the 10 spec files are taken from the log (`13 passed (6.7m)`, logged, tree match). Verify narrowed: the slow suite was not rerun. `composer stan` → `[OK] No errors` (run here) · `bash -n bin/wp-env.sh` → ok · Conventions: Non-negotiables, Framework correctness, Tests & hygiene, Static analysis. No PHP changed, so no Pest test is due. · The stub's signing matches the plugin's real check. `server.mjs` `sign()` builds `t=<unix>,v1=hmac_sha256("<unix>.<body>")` and posts exactly the string it signed. That is the scheme `vendor/vorgio-app/vorgio-php/src/Webhooks.php::constructEvent` checks and `vorgio-app/app/Jobs/DispatchWebhook.php` uses for `Vorgio-Signature`. `WebhookController::handle` has no test bypass. · Stub shapes are a subset of `InvoiceResource` plus `{client_id, invoice, mail_event_id}` from `CreateCheckout`, wrapped in `data` · Secrets: none in the repo or CI. Playwright makes up a random token and secret per run, and they reach the shop only as env names (`docker compose run -e NAME`, no value in argv). argv carries only the dummy `act_e2e_wrong_token` and non-secret defaults. `wp()`/`wpEnv()` strip the `VORGIO_WC_*` variables, so the teardown's `gateway` reads `.env` alone. · Shop state after the review: base URL https://vorgio.app; token and secret sha256 prefixes equal `.env` (93758d907052 / 4631c846f3f3); port 8099 free · Self-critique claims checked against the code (random secret instead of the `.env` secret; on-demand `invoice.sent`; login by posted form; `connection: close`; spec 9 heals in afterAll and in global-setup) · Note, not a finding: the stub listens on 0.0.0.0, because the Linux runner reaches it through host-gateway. That exposes its `/__stub/*` control routes to the LAN while a run lasts. They can sign only with the run's random secret and only for the local test shop. · Walkthrough: none (step says none)
+
+### Answers to the pressure-test questions
+1. Yes. `sendEvent` and `/__stub/webhooks/raw` call `deliver(body, sign(body))` and `deliver(body, signature)` on the same string. An empty header parses to timestamp '' with no `v1`, so `parseSignatureHeader` and the `hash_equals` loop throw `VorgioSignatureException`, which `WebhookController::handle` returns as 400. A foreign secret, another body's signature and a stale timestamp throw the same way (mismatch or tolerance). Spec 00 asserts all four refusals and that the order stays unchanged.
+2. No. `patchGatewaySettings` gets only `GATEWAY_DEFAULTS`, the `fulfilment_trigger` value and `WRONG_TOKEN`. `StubBackend.configureGateway` passes the random values in `env`. `bin/wp-env.sh wp()` forwards them as `-e NAME` without values, and `gateway()` prints only "set" or "MISSING". `VorgioBackend.readEnv` keeps the `.env` token in memory and puts it only in the Authorization header. Its error messages print the path with `{id}`, never the token.
+3. Yes. Spec 06 asserts `[[401,false],[201,false],[201,true]]`, a single Idempotency-Key and exactly one invoice id. Spec 04 asserts one invoice with `cancels_invoice_id` equal to the original invoice, status cancelled and the note. Spec 03 asserts `transactionId === invoiceNumber`, in both trigger modes. Specs 01, 02 and 07 compare `amount_total` with the order total in cents, and 07 also checks the tax rate.
+4. Only when a `VORGIO_WC_*` variable is exported in the maintainer's shell. Before this change `bin/wp-env.sh gateway` ignored such a variable, now it wins over `.env`. The script header and the README document this. No other subcommand changed: `wp()` already forwarded these names before.
+
+## Step 3c — approved (2026-12-20)
+
+snagio: ticked

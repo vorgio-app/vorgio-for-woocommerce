@@ -69,7 +69,7 @@ It must report no errors. Fix a finding in `src/` and rebuild; never edit `build
 
 ### CI and releases
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request against it: `composer test` on PHP 8.2, 8.3, 8.4 and 8.5, `composer stan`, `composer lint`, `bin/i18n.sh --check`, and `composer build`, whose ZIP is uploaded as the workflow artifact `vorgio-for-woocommerce-zip`.
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request against it: `composer test` on PHP 8.2, 8.3, 8.4 and 8.5, `composer stan`, `composer lint`, `bin/i18n.sh --check`, and `composer build`, whose ZIP is uploaded as the workflow artifact `vorgio-for-woocommerce-zip`. The `e2e` job installs that ZIP in the Docker shop and runs the [end-to-end suite](#end-to-end-suite) against the stub; on a failure it uploads the Playwright report as `e2e-report`.
 
 `.github/workflows/release.yml` runs only when a maintainer pushes a tag `v<version>`; it never creates a tag itself. It fails unless the tag matches the plugin header `Version`, `VORGIO_WC_VERSION` and the `Stable tag` in `readme.txt`. Then it runs the tests, builds the ZIP and attaches `vorgio-for-woocommerce-<version>.zip` to the GitHub release for that tag, with generated release notes.
 
@@ -119,6 +119,23 @@ The unit tests run against stubs; the smoke test proves the built ZIP in a real 
    - [ ] 7. `VORGIO-TEST-7` alone: invoiced at 7 %. With `VORGIO-TEST-1` in the same cart (19 % + 7 %), the gateway is hidden in both checkouts.
    - [ ] 8. Scenarios 1 and 2 again with `bin/wp-env.sh hpos off` (the "Vorgio invoice" panel shows on the legacy `post.php?post=<id>&action=edit` screen), then with `bin/wp-env.sh hpos on` and `bin/wp-env.sh lang en`: gateway texts, notices and order notes in English.
    - [ ] 9. Plugins screen: "Deactivate" keeps the settings; "Delete" removes `woocommerce_vorgio_settings` and the plugin files (`bin/wp-env.sh wp option get woocommerce_vorgio_settings` reports that it does not exist, `bin/wp-env.sh wp plugin is-installed vorgio-for-woocommerce` exits 1).
+
+#### End-to-end suite
+
+`tests/e2e/` automates the nine scenarios above with [Playwright](https://playwright.dev), one spec per scenario (`01-…` to `09-…`, run in that order), plus `00-webhook-signature.spec.ts`, which proves that the plugin accepts only correctly signed webhooks. It drives the shop in ZIP mode through both checkouts and the admin, and checks each scenario's outcome: order status, order notes, transaction id, and the invoices and checkout requests the backend received.
+
+By default it runs against a stub of the Vorgio API (`tests/e2e/stub/server.mjs`, port `8099`, override with `E2E_STUB_PORT`). The stub answers `POST /api/v1/checkouts`, the invoice list and cancel the way the app does (`data` envelope, Bearer auth, the `Idempotency-Key` replay and conflict rules), and sends webhooks only when a spec asks for one. It signs them like the app does, with a webhook secret made up for each run, and the shop checks them with its real verification. No tunnel and no real token are needed:
+
+```bash
+npm ci && npx playwright install chromium
+composer build
+bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-<version>.zip bin/wp-env.sh up
+npm run test:e2e
+```
+
+The suite changes the shop: it places orders, switches HPOS and the language back and forth (it ends on HPOS on and `en_US`), and deletes and reinstalls the plugin ZIP in scenario 9. At the end it runs `bin/wp-env.sh gateway`, so the gateway points at the backend in `.env` again. In `bin/wp-env.sh gateway`, a `VORGIO_WC_*` variable set in the environment takes precedence over its line in `.env`. That is how the suite points the gateway at the stub. Without Docker the specs are skipped, not failed.
+
+`E2E_TARGET=vorgio npm run test:e2e` runs the same specs against the backend in `.env` (vorgio.app test mode, set up as in steps 2–4 above, with the tunnel running). Vorgio then sends the webhooks itself. Marking an invoice paid and cancelling it go through the API with the `.env` token, and a spec skips with a reason when the token lacks the ability to do so. Never run this mode in CI.
 
 ### Local WordPress
 

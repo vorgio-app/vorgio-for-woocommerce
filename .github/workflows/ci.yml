@@ -113,3 +113,48 @@ jobs:
           name: vorgio-for-woocommerce-zip
           path: dist/vorgio-for-woocommerce-*.zip
           if-no-files-found: error
+
+  e2e:
+    name: End-to-end (stub)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          composer install --prefer-dist --no-progress --no-interaction
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build the plugin ZIP
+        run: composer build
+
+      # No .env on the runner: the shop starts without a token, and the suite points the
+      # gateway at its stub with a throwaway token and webhook secret made up per run.
+      - name: Start the shop with the ZIP
+        run: VORGIO_WC_PLUGIN_ZIP="$(ls dist/vorgio-for-woocommerce-*.zip)" bin/wp-env.sh up
+
+      - name: Run the e2e suite against the stub
+        run: npm run test:e2e
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
