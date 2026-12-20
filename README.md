@@ -78,11 +78,46 @@ Before tagging, make these changes and merge them to `main`:
 2. Move the entries under `## [Unreleased]` in `CHANGELOG.md` into `## [<version>] - <YYYY-MM-DD>`, dated with the day you push the tag, and give the `== Changelog ==` section of `readme.txt` the same entries under `= <version> =`. Its entries carry no date.
 3. Run `bin/i18n.sh` and commit what it changes in `languages/`; `bin/i18n.sh --check` must pass.
 
-Then push the tag:
+Then run the [smoke test](#smoke-test-before-a-release) on the ZIP that `composer build` makes from that `main`, and push the tag once every scenario passes:
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
 ```
+
+#### Smoke test before a release
+
+The unit tests run against stubs; the smoke test proves the built ZIP in a real shop against the Vorgio API, in test mode.
+
+1. Build the ZIP and install it in a fresh local shop (ZIP mode, see [Local WordPress](#local-wordpress)):
+
+   ```bash
+   composer build
+   bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-<version>.zip bin/wp-env.sh up
+   ```
+
+2. Expose the webhook endpoint with a tunnel and keep it running: `cloudflared tunnel --url http://localhost:8080`.
+3. In Vorgio on https://vorgio.app, switch the team to test mode, create a test-mode API token (preset "Shop checkout (one-shot)") and register `<tunnel URL>/wp-json/vorgio/v1/webhook` for `invoice.sent`, `invoice.paid`, `invoice.cancelled` and `invoice.reminder_sent`. Use a team that charges VAT: on a Kleinunternehmer team Vorgio drops the VAT, so no invoice total matches its order total.
+4. Put the values into `.env` and write them into the gateway:
+
+   ```bash
+   VORGIO_WC_BASE_URL=https://vorgio.app
+   VORGIO_WC_API_TOKEN=act_…
+   VORGIO_WC_WEBHOOK_SECRET=…
+   ```
+
+   Then run `bin/wp-env.sh gateway`.
+
+5. Walk through the scenarios in the browser (classic checkout at `/classic-checkout/`, block checkout at `/checkout/`) and record the results without customer data:
+
+   - [ ] 1. Classic checkout as `customer`: order `on-hold`, invoice in Vorgio test mode with the order's total, mail in the mail history, `invoice.sent` moves the order per "Fulfilment trigger".
+   - [ ] 2. Block checkout as a guest: the same, with the gateway's title and description shown.
+   - [ ] 3. Mark the invoice paid in Vorgio: `invoice.paid` adds a note; with the trigger "On invoice paid" the order waits for it and only then moves on.
+   - [ ] 4. With the trigger "On invoice paid", cancel the unpaid invoice of an `on-hold` order in Vorgio: order note, order `cancelled`.
+   - [ ] 5. Wrong token: the customer sees a notice, the order is `failed`, no invoice in Vorgio.
+   - [ ] 6. Reload or retry the same order: still one invoice per order.
+   - [ ] 7. `VORGIO-TEST-7` alone: invoiced at 7 %. With `VORGIO-TEST-1` in the same cart (19 % + 7 %), the gateway is hidden in both checkouts.
+   - [ ] 8. Scenarios 1 and 2 again with `bin/wp-env.sh hpos off` (the "Vorgio invoice" panel shows on the legacy `post.php?post=<id>&action=edit` screen), then with `bin/wp-env.sh hpos on` and `bin/wp-env.sh lang en`: gateway texts, notices and order notes in English.
+   - [ ] 9. Plugins screen: "Deactivate" keeps the settings; "Delete" removes `woocommerce_vorgio_settings` and the plugin files (`bin/wp-env.sh wp option get woocommerce_vorgio_settings` reports that it does not exist, `bin/wp-env.sh wp plugin is-installed vorgio-for-woocommerce` exits 1).
 
 ### Local WordPress
 
@@ -99,7 +134,7 @@ bin/wp-env.sh lang en   # site language: de = de_DE, en = en_US
 
 Shop at <http://localhost:8080>, admin at <http://localhost:8080/wp-admin> (`admin` / `password`). The script installs WooCommerce, sets up a German EUR store with the test product `VORGIO-TEST-1` and a classic-checkout page next to the block checkout, and enables the gateway.
 
-To place orders, put a **test-mode** API token from a local Vorgio app (preset "Shop-Checkout") into `.env` as `VORGIO_WC_API_TOKEN=…` and run `bin/wp-env.sh gateway`. The gateway talks to `http://host.docker.internal:8000` (override with `VORGIO_WC_BASE_URL`), so run the app with `php artisan serve`. `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up` runs the scoped build from `composer build` instead of the source tree.
+To place orders, put a **test-mode** API token from a local Vorgio app (preset "Shop checkout (one-shot)") into `.env` as `VORGIO_WC_API_TOKEN=…` and run `bin/wp-env.sh gateway`. The gateway talks to `http://host.docker.internal:8000` (override with `VORGIO_WC_BASE_URL`), so run the app with `php artisan serve`. `VORGIO_WC_PLUGIN_SRC=./dist/vorgio-for-woocommerce bin/wp-env.sh up` runs the scoped build from `composer build` instead of the source tree.
 
 For the end-to-end smoke test, ZIP mode installs a plugin ZIP with WP-CLI, the way a shop owner would, and adds the smoke-test fixtures: a customer account (`customer` / `password`), taxes on with DE 19 % and 7 % rates, and the 7 % product `VORGIO-TEST-7`. The mode lasts until the next `reset`, so later commands need no variable:
 

@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T11:54:46+00:00\n"
+"POT-Creation-Date: 2026-12-20T11:56:24+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -196,7 +196,7 @@ msgid "Customer"
 msgstr ""
 
 #: src/Checkout/PayloadBuilder.php:75
-#: src/Gateway.php:154
+#: src/Gateway.php:158
 msgid "Your invoice for order {order_number}"
 msgstr ""
 
@@ -248,111 +248,111 @@ msgstr ""
 msgid "Create a token in Vorgio with the Payment-provider integration preset (act_…)."
 msgstr ""
 
-#: src/Gateway.php:81
+#: src/Gateway.php:83
 msgid "Vorgio base URL"
 msgstr ""
 
-#: src/Gateway.php:83
+#: src/Gateway.php:85
 msgid "Change only for testing against another Vorgio instance."
 msgstr ""
 
-#: src/Gateway.php:88
+#: src/Gateway.php:90
 msgid "Webhook secret"
 msgstr ""
 
-#: src/Gateway.php:90
+#: src/Gateway.php:92
 msgid "The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later."
 msgstr ""
 
-#: src/Gateway.php:95
+#: src/Gateway.php:99
 msgid "Fulfilment trigger"
 msgstr ""
 
-#: src/Gateway.php:97
+#: src/Gateway.php:101
 msgid "When to mark the order as ready to ship."
 msgstr ""
 
-#: src/Gateway.php:101
+#: src/Gateway.php:105
 msgid "On invoice sent (trust pay-by-invoice)"
 msgstr ""
 
-#: src/Gateway.php:102
+#: src/Gateway.php:106
 msgid "On invoice paid (wait for payment)"
 msgstr ""
 
-#: src/Gateway.php:106
+#: src/Gateway.php:110
 msgid "Status after trigger"
 msgstr ""
 
-#: src/Gateway.php:108
+#: src/Gateway.php:112
 msgid "WooCommerce order status to set when the trigger fires."
 msgstr ""
 
-#: src/Gateway.php:112
+#: src/Gateway.php:116
 msgid "Processing"
 msgstr ""
 
-#: src/Gateway.php:113
+#: src/Gateway.php:117
 msgid "Completed"
 msgstr ""
 
-#: src/Gateway.php:117
+#: src/Gateway.php:121
 msgid "Default invoice language"
 msgstr ""
 
-#: src/Gateway.php:119
+#: src/Gateway.php:123
 msgid "Used when WooCommerce does not provide a customer locale."
 msgstr ""
 
-#: src/Gateway.php:123
+#: src/Gateway.php:127
 msgid "German"
 msgstr ""
 
-#: src/Gateway.php:124
+#: src/Gateway.php:128
 msgid "English"
 msgstr ""
 
-#: src/Gateway.php:128
+#: src/Gateway.php:132
 msgid "Sender name override"
 msgstr ""
 
-#: src/Gateway.php:130
+#: src/Gateway.php:134
 msgid "Optional. Overrides the default sender name on the customer-facing email."
 msgstr ""
 
-#: src/Gateway.php:135
+#: src/Gateway.php:139
 msgid "Payment terms (days)"
 msgstr ""
 
-#: src/Gateway.php:137
+#: src/Gateway.php:141
 msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
 msgstr ""
 
-#: src/Gateway.php:143
+#: src/Gateway.php:147
 msgid "Fallback tax rate (%)"
 msgstr ""
 
-#: src/Gateway.php:145
+#: src/Gateway.php:149
 msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
 msgstr ""
 
-#: src/Gateway.php:151
+#: src/Gateway.php:155
 msgid "Email subject"
 msgstr ""
 
-#: src/Gateway.php:153
+#: src/Gateway.php:157
 msgid "Available placeholders: {order_number}, {site_name}."
 msgstr ""
 
-#: src/Gateway.php:158
+#: src/Gateway.php:162
 msgid "Email body"
 msgstr ""
 
-#: src/Gateway.php:160
+#: src/Gateway.php:164
 msgid "Available placeholders: {order_number}, {site_name}, {customer_name}."
 msgstr ""
 
-#: src/Gateway.php:161
+#: src/Gateway.php:165
 msgid ""
 "Hello {customer_name},\n"
 "\n"
@@ -362,15 +362,19 @@ msgid ""
 "{site_name}"
 msgstr ""
 
-#: src/Gateway.php:166
+#: src/Gateway.php:170
 msgid "Debug logging"
 msgstr ""
 
-#: src/Gateway.php:168
+#: src/Gateway.php:172
 msgid "Log API requests + webhook deliveries to the WooCommerce log."
 msgstr ""
 
-#: src/Gateway.php:190
+#: src/Gateway.php:193
+msgid "Stored — leave empty to keep"
+msgstr ""
+
+#: src/Gateway.php:244
 msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
 msgstr ""
 

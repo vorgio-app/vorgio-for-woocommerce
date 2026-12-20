@@ -68,7 +68,7 @@ The plugin has only ever run against the stubs in `tests/Stubs`; it has never be
 | order notes (sent / paid / cancelled) | one note per webhook | to verify |
 | order status select + "Update" | WooCommerce's own, unaffected | untouched — to verify |
 
-### Step 3 — Tax, HPOS-off / English and uninstall scenarios 7–9 pass — ⬜ todo
+### Step 3 — Tax, HPOS-off / English and uninstall scenarios 7–9 pass — ✅ done
 
 - **Goal:** scenario 7 (7 % product invoiced at 7 %, cart with 19 % + 7 % hides the gateway in both checkouts), scenario 8 (scenarios 1 and 2 repeated with HPOS off, then with the shop in English — gateway texts, notices and order notes in the shop language), scenario 9 (deactivate, then delete in Plugins → `woocommerce_vorgio_settings` and `vorgio_wc_db_version` are gone, plugin files removed). Results appended to the log's table. README gains a "Smoke test before a release" section next to "Before tagging" (ZIP mode, tunnel, the nine scenarios as a checklist), so it is on `main` before the tag.
 - **Files:** `README.md` — smoke-test section; the work log — results.

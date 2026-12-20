@@ -327,3 +327,222 @@ Goal: result table 1–6 present, no names/addresses/emails · Verify run myself
 ## Step 2 — approved (2026-12-20)
 
 snagio: ticked
+commit: 4059c3d
+
+## Step 3 — started (2026-12-20)
+
+base_sha: 4059c3d80ee350c90186af1aa52bed2c768b9fd6
+mode: fresh
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.log.md
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.md
+
+## Step 3 — implemented (2026-12-20)
+
+base_sha: 4059c3d80ee350c90186af1aa52bed2c768b9fd6
+
+Shop: ZIP mode (same `dist/vorgio-for-woocommerce-1.0.0.zip` as Step 2), backend https://vorgio.app test mode (team is Kleinunternehmer / `vat_exempt`), webhooks through the maintainer's cloudflared tunnel. Browser: throwaway headless Playwright scripts (as in Step 2). The logged-in customer's persistent cart was emptied before every logged-in run. No names, addresses or emails recorded (guest runs use the placeholder `guest@example.test`).
+
+Fixture fix before the results counted: Step 2's "reset" had stored `fulfilment_trigger` = `invoice_sent`, but the option value is `invoice.sent` (`Gateway::TRIGGER_INVOICE_SENT`). Order 22 (first order of this step) therefore got the `invoice.sent` note without the status change and stays `on-hold`; the setting was corrected to `invoice.sent` right after, and orders 23–26 moved to processing as expected. Not a plugin defect (the select field cannot store that value), only a wrong fixture value.
+
+| # | scenario | order | invoice | expected | seen | result |
+|---|---|---|---|---|---|---|
+| 7a | classic checkout, `customer`, 1× VORGIO-TEST-7 (7 %), HPOS on, de_DE | 22 | TEST-2026-12-08 | invoiced at 7 %, invoice total = order total | checkout shows "MwSt. 7 % €0,70", total €10,70; plugin's rate for the order `OrderTaxRate::forOrder(22)` = `7.0` (what `PayloadBuilder` sends as `tax_rate`); **Vorgio stored `tax_rate` 0, `vat_exempt` true, `amount_total` 1000 vs order 10.70** — same Kleinunternehmer cause as Step 2's scenario 1. Status on-hold (fixture value above) | 🔴 FAIL (amounts, Step 2 finding 1) |
+| 7b | mixed cart VORGIO-TEST-1 (19 %) + VORGIO-TEST-7 (7 %), classic, `customer` | — | — | gateway hidden | payment list holds only WooCommerce's "Leider sind anscheinend keine Zahlungsarten verfügbar. …"; taxes "MwSt. 19 % €3,80 / MwSt. 7 % €0,70" | pass |
+| 7b | mixed cart, block checkout, guest | — | — | gateway hidden | no payment radio; "Es sind keine Zahlungsarten verfügbar. …". Control: VORGIO-TEST-7 alone → radio `…-options-vorgio` present | pass |
+| 8a | scenario 1 with HPOS off (classic, `customer`, 1× VORGIO-TEST-1) | 23 | TEST-2026-12-09 | as scenario 1 | `woocommerce_custom_orders_table_enabled` = `no` during the run, data store `WC_Order_Data_Store_CPT`; order 23 only in `wp_posts` (`shop_order`, no `wp_wc_orders` row until `hpos on` synced it); on-hold 11:33:57 → processing 11:34:00 via `invoice.sent`; panel "Vorgio-Rechnung / Nummer: TEST-2026-12-09" on `post.php?post=23&action=edit`; invoice total 1999 vs 23.79 (finding 1) | pass (amounts: finding 1) |
+| 8b | scenario 2 with HPOS off (block, guest) | 24 | TEST-2026-12-10 | as scenario 2 | as 8a (posts table, on-hold 11:34:03 → processing 11:34:05, panel on `post.php?post=24&action=edit`); **empty label and description** (finding 2); invoice total 1999 vs 23.79 | 🔴 FAIL (label, amounts: findings 2 and 1) |
+| 8c | scenario 1, HPOS on, en_US | 25 | TEST-2026-12-11 | gateway texts, notices, notes in English | "Pay by invoice" / "You will receive an invoice by email after placing the order. …" / "Place order"; notes "Vorgio invoice TEST-2026-12-11 issued and queued for delivery. Order status changed from Pending payment to On hold." and "Vorgio confirmed invoice TEST-2026-12-11 was sent. Order status changed from On hold to Processing."; panel "Vorgio invoice / Number: TEST-2026-12-11" | pass |
+| 8d | scenario 2, HPOS on, en_US | 26 | TEST-2026-12-12 | as 8c | notes in English as 8c; empty block label/description (finding 2) | 🔴 FAIL (label: finding 2) |
+| 8e | failure notice, en_US (wrong token, classic, `customer`) | 27 | none | English customer notice, failed, no invoice | "We could not issue your invoice. Please try again or contact us if the problem persists."; order failed, note "Vorgio checkout failed: Unauthenticated: Unauthenticated. (401) …", no `_vorgio_invoice_id`; token restored with `bin/wp-env.sh gateway` (checked equal to `.env` by hash) | pass |
+| 9a | Plugins → "Deaktivieren" | — | — | settings kept | notice "Das Plugin wurde deaktiviert."; row `inactive`, actions "Aktivieren" / "Löschen"; `woocommerce_vorgio_settings` still stored | pass |
+| 9b | Plugins → "Löschen" (confirm dialog "Möchtest du Vorgio for WooCommerce und die dazugehörigen Daten wirklich löschen?") | — | — | settings and files gone | "Vorgio for WooCommerce wurde erfolgreich gelöscht."; row gone; `woocommerce_vorgio_settings` does not exist; `wp-content/plugins/` holds akismet, hello.php, index.php, woocommerce only; `is-installed` exits 1. Order meta `_vorgio_*` stays on the orders (order data, by design). No scheduled actions in group `vorgio-for-woocommerce` before the delete | pass |
+
+Final shop state: plugin deleted (Verify state), HPOS on, de_DE, customer cart empty. Orders: 22 on-hold, 23–26 processing, 27 failed. `bin/wp-env.sh up` reinstalls the ZIP from `.wp-env/` and writes the gateway from `.env` if the reviewer needs the plugin back after checking the Verify commands.
+
+### Changed
+- `README.md` — new "Smoke test before a release" subsection under "CI and releases" (ZIP mode, tunnel, test-mode token and webhook, `.env`, the nine scenarios as a checklist); "Before tagging" now points to it before the tag is pushed.
+- `plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-…log.md` — results 7–9 (this table).
+- `plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-…md` — Step 3 marker → 🔨 in progress.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- bug · M · `src/Checkout/CheckoutHandler.php` — scenario 7a and 8a–8b confirm Step 2's finding 1: on the `vat_exempt` team Vorgio stores `tax_rate` 0 for the 7 % order too (1000 for a 10.70 order) — same triage item as Step 2, not a new one
+- bug · S · `src/Blocks/PaymentMethodType.php` — 8b and 8d confirm Step 2's finding 2 (empty block label/description) with HPOS off and in English — same triage item
+- debt · S · `uninstall.php:10` — deletes `vorgio_wc_db_version`, an option no code ever writes (grep: only this line); harmless, but the step's Verify and the plan name it as if it existed — drop the line or start writing the option when a schema version is needed — unrelated to this step's files
+- design · S · `src/Webhook/WebhookController.php:342` — an unknown `fulfilment_trigger` value (here the fixture's `invoice_sent`) silently behaves like "invoice paid" for `invoice.sent` (note only, no status change); the settings form cannot store such a value, so low priority — unrelated
+
+### Verification
+```
+bin/wp-env.sh wp option get woocommerce_vorgio_settings → Error: Could not get 'woocommerce_vorgio_settings' option. Does it exist?
+bin/wp-env.sh wp option get vorgio_wc_db_version → Error: Could not get 'vorgio_wc_db_version' option. Does it exist?
+bin/wp-env.sh wp plugin is-installed vorgio-for-woocommerce; echo $? → 1
+composer stan → [OK] No errors
+```
+HPOS-off evidence: `wp option get woocommerce_custom_orders_table_enabled` → `no` (after `bin/wp-env.sh hpos off`, before orders 23/24); `wp db query` → 23/24 in `wp_posts` as `shop_order`, no `wp_wc_orders` rows; data store `WC_Order_Data_Store_CPT`.
+UI walkthrough: deferred to the review's full pass (classic checkout, block checkout, order edit screen, gateway settings). Note: the plugin is deleted (scenario 9); run `bin/wp-env.sh up` first.
+tree: 1b46fafae9528d5977c5e36dee727f6078a3de83
+
+Gateway settings fields from `Gateway::init_form_fields()` for the review's full pass: `enabled`, `title`, `description`, `api_token`, `api_base_url`, `webhook_secret`, `fulfilment_trigger`, `order_status_after_trigger`, `default_language`, `sender_override`, `due_offset_days`, `tax_rate`, `email_subject_template`, `email_body_template`, `debug_logging`, plus "Save changes".
+
+### Self-critique
+- The 7 % rate is proven on the plugin's side by recomputing `OrderTaxRate::forOrder(22)` (= 7.0, the value `PayloadBuilder` puts into `tax_rate`), not by reading the request: debug logging was off. Vorgio's stored 0 % is the Kleinunternehmer override, as in Step 2.
+- The English run was done with HPOS back on, not HPOS off + English combined; the plan lists them as two runs ("with HPOS off, then with the shop in English").
+- Order 22 stays on-hold because of the wrong fixture value from Step 2; its 7 % check (the point of 7a) is unaffected. I did not re-trigger its webhook (would need the Vorgio UI).
+- The console warning "An inline or unknown script accessed wc.wcBlocksData …" on the block checkout does not come from the plugin: `assets/js/blocks-checkout.js` never touches `wcBlocksData` (grep).
+- README states the Kleinunternehmer caveat as a fact of Vorgio's behaviour; if the triage makes the plugin refuse such invoices, the sentence still holds.
+
+### Pressure-test questions for the reviewer
+1. HPOS-off: were orders 23/24 really written to the posts table (`wp_posts` rows, no `wp_wc_orders` rows before `hpos on`, `WC_Order_Data_Store_CPT`), and did the panel render on `post.php?post=<id>&action=edit`?
+2. Scenario 9: after `bin/wp-env.sh up` reinstalls the ZIP, deactivate + delete again — do the Verify commands repeat (settings gone, `is-installed` exit 1)?
+3. Scenario 7b: is the mixed cart hidden because of `Gateway::is_available()` → `OrderTaxRate::forCart()` returning null, and not because of another gateway condition (EUR, enabled, token)?
+4. README checklist: does each of the nine items match what the plugin actually does (e.g. item 4 needs the "On invoice paid" trigger, since a processing order only gets a note)?
+
+## Step 3 — reviewed (2026-12-20)
+
+Verdict: rework
+
+### 🔴 Blocking
+- `src/Gateway.php:73-92` (security, pre-existing, found in the gateway-settings full pass) — the gateway settings page sends the stored API token and webhook secret to the browser: WooCommerce's default `generate_password_html()` renders them as `value="…"` of the password inputs. Proven without printing them: SHA-256 prefix of `#woocommerce_vorgio_api_token`'s value in the page (`93758d907052`, 62 chars) and of `#woocommerce_vorgio_webhook_secret` (`4631c846f3f3`, 64 chars) equal the hashes of the stored `woocommerce_vorgio_settings` values, and the token occurs in `document.documentElement.outerHTML`. Contradicts the non-negotiable "never … echoed or sent to the browser" and `readme.txt:35` ("The plugin never sends your Vorgio API token to the browser"), which ships to wordpress.org with the v1.0.0 tag of Step 4. Capability-gated (admin page only), but a secret in a response is never carried forward. "Fixed" looks like: override `generate_password_html()` for the two keys to render an empty value (placeholder "Stored — leave empty to keep"), and `validate_password_field()` / `process_admin_options()` to keep the stored value when the posted one is empty; Pest tests that the rendered HTML does not contain the stored value and that an empty submit keeps it. Not in this step's files and over the fixed-alongside budget for a docs-only step. Options: (a) fix it in this step's rework; (b) insert a step `3b` right after this one (Files: `src/Gateway.php`, `tests/Unit/GatewayTest.php`), before the tag.
+
+### Fixed in review
+- `README.md:99`, `README.md:137` — the token preset is named "Shop checkout (one-shot)" in the app (`../vorgio-app/resources/views/livewire/teams/api-tokens.blade.php:93`, de "Shop-Checkout (einmalig)") and in `readme.txt:55`; README said "Shop-Checkout" — docs only, no verify command applies
+
+### Fixed alongside
+- none
+
+### Carry forward
+- bug · S · `src/Blocks/PaymentMethodType.php:100` — root cause of Step 2's finding 2 (empty block label/description), already in the triage: `textSetting()` reads the raw option without the form-field default, so a shop whose settings were never saved through the settings page (here: `bin/wp-env.sh gateway` writes only `enabled`, `api_base_url`, `api_token`, `webhook_secret`) gets `''`; after a "Save changes" the block shows title and description (orders 29, see walkthrough). Fall back to `Gateway`'s form-field default — same triage item, adds the cause
+- infra · S · `src/Admin/OrderAdmin.php:55` — against https://vorgio.app no order 23–29 got `_vorgio_invoice_url`, so the panel's "View in Vorgio →" link never shows; the local app sends `url` in `InvoiceResource` (`../vorgio-app/app/Http/Resources/InvoiceResource.php:27`, changed 2026-12-15), production apparently not yet — a deploy question for vorgio-app — unrelated
+
+### Checked
+Goal: results 7–9 in the log, README "Smoke test before a release" next to "Before tagging" (anchors `#smoke-test-before-a-release` and `#local-wordpress` resolve) · README claims checked against code: `bin/wp-env.sh` subcommands `reset`/`up`/`gateway`/`hpos on|off`/`lang en`, `VORGIO_WC_PLUGIN_ZIP`, `/classic-checkout/` fixture, webhook event names (`../vorgio-app/app/Livewire/Teams/Webhooks.php`), scenario 3/4 against `WebhookController::onInvoicePaid` / `onInvoiceCancelled` (`CANCELLABLE_STATUSES = ['on-hold','pending']`) · Verify (tree MATCH, and re-run by me after a second deactivate + delete through the Plugins screen): `woocommerce_vorgio_settings` and `vorgio_wc_db_version` "Does it exist?", `is-installed` exit=1, plugins dir `akismet,hello.php,index.php,woocommerce` · `composer stan` → `[OK] No errors` · conventions: Non-negotiables (one 🔴 above, pre-existing), Tests & hygiene (docs-only step, no test due), Static analysis · self-critique claims: 7 % via `OrderTaxRate::forOrder` accepted (debug log off); HPOS-off + English as two runs matches the plan wording; `wcBlocksData` warning confirmed as WooCommerce's (seen on the block checkout, plugin script never touches it) · walkthroughs: 4 surfaces, browser closed, shop left as logged (plugin deleted, HPOS on, de_DE); new orders 28 (classic, guest) and 29 (block, guest), both on-hold with test-mode invoices TEST-2026-12-13 / TEST-2026-12-14, because the review set "Fulfilment trigger" to "invoice.paid"
+
+### Answers to the pressure-test questions
+1. The posts-table origin of 23/24 can no longer be re-proven (`hpos on` synced them); I took the logged `wp db query` evidence. Independently: with `bin/wp-env.sh hpos off` (→ `HPOS: no`) `post.php?post=29&action=edit` ("Bestellung bearbeiten „Order – Dezember 20, 2026 @ 11:47 a.m.“") renders the panel "Vorgio-Rechnung | Nummer: TEST-2026-12-14"; HPOS switched back on afterwards (`HPOS: yes`).
+2. Yes. After `bin/wp-env.sh up`: Plugins → "Vorgio for WooCommerce deaktivieren" → "Das Plugin wurde deaktiviert.", row `inactive is-uninstallable`, actions "Aktivieren" / "Löschen", settings still stored (title `Kauf auf Rechnung WT-s5v1c`); "Löschen" → confirm "Möchtest du Vorgio for WooCommerce und die dazugehörigen Daten wirklich löschen?" → "… erfolgreich gelöscht"; the three Verify commands repeat (above). A second reinstall for the settings discard check was removed with `wp plugin deactivate --uninstall`, same Verify result.
+3. Yes. `Gateway::is_available()` (`src/Gateway.php:213-234`) checks enabled, token, parent, then currency and `OrderTaxRate::forCart() !== null`; the logged control (VORGIO-TEST-7 alone shows `…-options-vorgio` in the same session) holds enabled/token/EUR constant, so only `forCart` differs.
+4. Yes, item by item: 1 matches `applyInvoiceSent` (status only with trigger `invoice.sent`); 2 matches (title/description, cf. the carry-forward); 3 matches `onInvoicePaid` (note only once processing/completed, otherwise status change + `payment_complete`) — confirmed live: with "invoice.paid" order 28 got "Vorgio hat den Versand der Rechnung TEST-2026-12-13 bestätigt." and stayed on-hold; 4 correctly requires "On invoice paid" (`CANCELLABLE_STATUSES` excludes processing); 5–9 match the logged runs and `uninstall.php`. README omits `vorgio_wc_db_version` in item 9, consistent with the implementer's carry-forward.
+
+#### UI walkthrough — gateway settings (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| 15 fields of `init_form_fields()` (`enabled`, `title`, `description`, `api_token`, `api_base_url`, `webhook_secret`, `fulfilment_trigger`, `order_status_after_trigger`, `default_language`, `sender_override`, `due_offset_days`, `tax_rate`, `email_subject_template`, `email_body_template`, `debug_logging`) | all rendered | — | all 15 `woocommerce_vorgio_*` inputs present with the expected types (password for token/secret) | `…section=vorgio` | ✓ (but see 🔴: password values in the HTML) |
+| "Änderungen speichern" | persists the fields | WT-s5v1c | title `Kauf auf Rechnung WT-s5v1c`, trigger `invoice.paid`, `due_offset_days` 21 after reload and in `woocommerce_vorgio_settings` | `…section=vorgio` | ✓ |
+| title / trigger used as labelled | gateway uses them | WT-s5v1c | classic + block checkout label "Kauf auf Rechnung WT-s5v1c"; order 28 payment method title the same; `invoice.sent` → note only, order on-hold | — | ✓ |
+| leave unsaved (admin menu "Dashboard") | change discarded | WT-p3d8n | `beforeunload` prompt (message ""); back on the page the title reads `Kauf auf Rechnung` (default), `title` not stored | `/wp-admin/` | ✓ |
+| Plugins "Deaktivieren" / "Löschen" | settings removed on delete only | — | see answer 2 | `plugins.php?plugin_status=all&paged=1&s` | ✓ |
+
+#### UI walkthrough — classic checkout (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| payment radio + label | saved title | — | `label[for=payment_method_vorgio]` = "Kauf auf Rechnung WT-s5v1c" | `/classic-checkout/` | ✓ |
+| description box | saved description | — | "Sie erhalten nach Ihrer Bestellung eine Rechnung per E-Mail. …" | — | ✓ |
+| leave to cart and back (WooCommerce core) | — | WT-c8n3j | order notes and billing fields empty: guest checkout fields are not kept by WooCommerce; no plugin state involved | `/cart/` | ✓ (core behaviour) |
+| "Zahlungspflichtig bestellen" (guest) | order + invoice | — | order 28, 23.79, on-hold, invoice TEST-2026-12-13, notes "Vorgio-Rechnung TEST-2026-12-13 ausgestellt …" | `/checkout/order-received/28/?key=…` | ✓ |
+
+#### UI walkthrough — block checkout (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| radio `radio-control-wc-payment-method-options-vorgio` + label | saved title | — | "Kauf auf Rechnung WT-s5v1c" (with a saved title; empty without, see carry-forward) | `/checkout/` | ✓ |
+| accordion description | saved description | — | "Sie erhalten nach Ihrer Bestellung eine Rechnung per E-Mail. …" | — | ✓ |
+| place order (guest) | order + invoice | — | order 29, on-hold, invoice TEST-2026-12-14 | `/checkout/order-received/29/?key=…` | ✓ |
+| leaving the block checkout | — | — | no plugin-owned state on the surface; nonce not applicable | — | n/a |
+
+#### UI walkthrough — order edit screen, "Vorgio invoice" panel (full pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| panel, invoiced order (HPOS) | invoice number | — | "Vorgio-Rechnung \| Nummer: TEST-2026-12-14" | `admin.php?page=wc-orders&action=edit&id=29` | ✓ |
+| panel, failed order (HPOS) | the error | — | "Vorgio-Rechnung \| Bezahlvorgang fehlgeschlagen: \| Unauthenticated: Unauthenticated. (401)" | `…&id=27` | ✓ |
+| panel, legacy screen (HPOS off) | same | — | "Vorgio-Rechnung \| Nummer: TEST-2026-12-14" | `post.php?post=29&action=edit` | ✓ |
+| "View in Vorgio →" link | opens the invoice | — | not rendered: no `_vorgio_invoice_url` on orders 23–29 (see carry-forward) | — | to-verify |
+Read-only panel: no class-1/2 exit, nonce not applicable.
+
+Console: `log: JQMIGRATE: Migrate is installed, version 3.6.0` (×4) · `info: [WooCommerce] Dependency detection enabled. Warnings will be shown for scripts that access wc.* globals without proper dependencies.` · block checkout: `warning: [WooCommerce] An inline or unknown script accessed wc.wcBlocksData without proper dependency declaration. This script should declare "wc-blocks-data-store" as a dependency.`
+Divergence: predicted an empty block label (Step 2 finding 2); with a title saved through "Änderungen speichern" the block checkout shows title and description — the defect only hits settings that were never saved through the form. Second: the password inputs carry the stored secrets (🔴).
+
+## Decision (2026-12-20)
+
+- **Step 3 🔴 (stored token and webhook secret in the settings page HTML):** option (a), fixed in this step's rework — the default `/work-issue --auto` passed to the rework subagent (a security finding is never carried forward; the reviewer offered (a) first). Both password fields render empty, an empty submit keeps the stored value, pinned by Pest tests.
+
+## Step 3 — reworked (2026-12-20)
+
+base_sha: 4059c3d80ee350c90186af1aa52bed2c768b9fd6
+
+### Changed
+- 🔴 `src/Gateway.php:73-92` (stored token / webhook secret in the settings page HTML) → `src/Gateway.php` — `generate_password_html()` renders both password fields with an empty `value` (stored value swapped out of `$this->settings` around WooCommerce's own markup, restored in `finally`); a stored secret shows the placeholder "Stored — leave empty to keep" instead. `validate_password_field()` keeps the stored value when the field is submitted empty (or whitespace), a new value replaces it. Both fields carry `autocomplete="new-password"` so a browser cannot autofill the admin's login password into the now-empty field and save it as the token.
+- `tests/Unit/GatewayTest.php` — 4 tests (5 cases): stored token and secret not in the rendered HTML (`value=""`, placeholder shown, setting untouched afterwards); unset field without the placeholder; empty / whitespace submit keeps both stored values while another field saves; new values replace the stored ones (trimmed).
+- `tests/Stubs/wp-rest.php` — `WC_Payment_Gateway` stub extended to mirror `WC_Settings_API` for these paths (`get_field_key`, `generate_text_html` with `value=esc_attr(get_option())`, `generate_password_html`, `validate_text_field`, `validate_password_field`, `process_admin_options` with the `validate_<key>` / `validate_<type>` / text dispatch, posted data from `$GLOBALS['vorgio_wc_test_post']`); `tests/Pest.php` resets that global.
+- `languages/*` — new string translated in the de_DE .po ("Gespeichert — leer lassen, um es beizubehalten"), `bin/i18n.sh` regenerated .pot, de_DE_formal and .mo files (the other .po diff lines are shifted `src/Gateway.php:NN` references).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/TranslatorsCommentTest.php tests/Unit/BlocksPaymentMethodTypeTest.php tests/Unit/PluginTest.php → Tests:    43 passed (94 assertions)
+bin/i18n.sh --check → ==> languages/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match.
+composer lint → "files":[]
+composer stan → [OK] No errors
+bin/wp-env.sh wp option get woocommerce_vorgio_settings → Error: Could not get 'woocommerce_vorgio_settings' option. Does it exist?
+bin/wp-env.sh wp option get vorgio_wc_db_version → Error: Could not get 'vorgio_wc_db_version' option. Does it exist?
+bin/wp-env.sh wp plugin is-installed vorgio-for-woocommerce; echo $? → 1
+```
+Real WooCommerce, `composer build` + `VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up` (gateway settings from `.env`), settings page fetched as admin with curl, secrets compared without printing them → stored before `93758d907052` (62) / `4631c846f3f3` (64) — the reviewer's hashes; token occurrences in the page 0, secret occurrences 0; both inputs `type=password`, `value` empty, placeholder "Gespeichert — leer lassen, um es beizubehalten", `autocomplete=new-password`; form re-posted as rendered (17 fields, nonce, empty token/secret) → success notice, stored after `93758d907052` (62) / `4631c846f3f3` (64), token occurrences in the saved page 0 · tree b8352b84f79dad659a196605c8389df2b41c429d
+Shop restored afterwards with `bin/wp-env.sh wp plugin deactivate --uninstall vorgio-for-woocommerce` ("Uninstalled and deleted"), then the step's Verify above; HPOS `yes`, WPLANG `de_DE` as the review left it.
+tree: b8352b84f79dad659a196605c8389df2b41c429d
+
+### Self-critique
+- Considered writing the input markup myself instead of swapping the setting around `parent::generate_password_html()`; rejected — it would duplicate WooCommerce's row markup (tooltip, description, custom attributes) and drift from it. The swap is restored in `finally` and pinned by the "setting untouched afterwards" assertion.
+- Trade-off: with an empty submit meaning "keep", a merchant can no longer clear a stored token through the form (only replace it). Deleting the plugin removes it; I judged a "clear" checkbox out of scope for the 🔴. Reviewer may disagree.
+- `autocomplete="new-password"` was not in the finding; added because the empty field is what makes browser autofill a real risk (an autofilled login password would silently replace the token on the next save).
+- Least sure: the stub's `process_admin_options()` is a reduction of WooCommerce's (no `sanitize_callback`, no select/checkbox actions); the real path is covered by the curl round trip above.
+
+### Pressure-test questions for the reviewer
+1. Gateway settings page (full pass, as before): does the HTML of `…section=vorgio` still contain the stored token or secret anywhere (hash compare against `woocommerce_vorgio_settings`), and does "Änderungen speichern" with the fields left empty keep both? Needs `bin/wp-env.sh up` + `gateway` first — the shop is in the post-uninstall state.
+2. Does entering a new token through the form replace the stored one, and is the checkout still offered afterwards (token check in `is_available()` / `PaymentMethodType::is_active()`)?
+
+UI walkthrough: deferred to the review's full pass (gateway settings)
+
+## Step 3 — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Re-review: the one 🔴 of the previous review (stored token / webhook secret in the settings page HTML) is fixed — `Gateway::generate_password_html()` swaps the stored value out of `$this->settings` around WooCommerce's markup (restored in `finally`), `validate_password_field()` keeps the stored value on an empty submit; matches WooCommerce's `get_field_value()` dispatch (`validate_<type>_field`, called before the key is overwritten, so `get_option()` still returns the stored value); signatures match `WC_Settings_API` · tests: `vendor/bin/pest tests/Unit/GatewayTest.php tests/Unit/TranslatorsCommentTest.php tests/Unit/BlocksPaymentMethodTypeTest.php tests/Unit/PluginTest.php` → 43 passed (94 assertions) · `composer lint` → `"files":[]` · `composer stan` → `[OK] No errors` · `bin/i18n.sh --check` → languages/ current · ZIP `dist/vorgio-for-woocommerce-1.0.0.zip` built after the last `src/Gateway.php` change and contains the override · step Verify (tree MATCH, re-run after my walkthrough's uninstall): both options `get` exit 1 ("does not exist"), `is-installed` exit 1 · curl round trip of the implementer quoted (logged, tree match) · conventions: Non-negotiables (Secrets/PII now holds for the settings page), Tests & hygiene (stub extended, not mocked around), Static analysis · self-critique: swap-around-parent accepted (no duplicated row markup, "setting untouched afterwards" pinned); "empty = keep, no way to clear through the form" accepted — no label promises clearing, the gateway can be disabled and the token revoked in Vorgio, deleting the plugin removes it; `autocomplete="new-password"` present in the real page; stub reduction of `process_admin_options()` backed by the live save below · walkthrough: gateway settings, re-walked for the rework (secret rows only; the other rows unchanged since the previous review's full pass), shop restored to the logged post-uninstall state (HPOS `yes`, de_DE)
+
+### Answers to the pressure-test questions
+1. No, and yes. After `VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up` + `gateway`: stored `93758d907052` (62) / `4631c846f3f3` (64); in the browser both inputs `type=password`, `value=""`, placeholder "Gespeichert — leer lassen, um es beizubehalten", `autocomplete=new-password`; saved with the secret fields empty and title `Kauf auf Rechnung WT-r7k2m` → "Deine Einstellungen wurden gespeichert.", title stored, hashes unchanged, occurrences of either stored value in the saved page's `outerHTML` 0 (grep on the stored value, not printed).
+2. Yes. Typed `act_WT-x9q4z-dummy` into the token field and saved → stored token hash `4dcd71f94e20` (18) = hash of the typed value, secret hash unchanged, the new value not in the re-rendered page (placeholder shown); classic (`/classic-checkout/`) and block (`/checkout/`) checkout both still offer "Kauf auf Rechnung WT-r7k2m" (token check `trim(get_option('api_token')) !== ''` in `Gateway.php:273` / `PaymentMethodType.php:53`). The dummy token was removed with the plugin afterwards.
+
+#### UI walkthrough — gateway settings (full pass, rework rows)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Vorgio-API-Token" / "Webhook-Secret" fields | password fields, secret not shown | — | `value=""`, placeholder "Gespeichert — leer lassen, um es beizubehalten", stored value 0× in page | `…section=vorgio` | ✓ |
+| "Änderungen speichern", secret fields empty | persists the fields, keeps the secrets | WT-r7k2m | title stored; token/secret hashes unchanged | `…section=vorgio` | ✓ |
+| "Änderungen speichern", new token typed | replaces the token | WT-x9q4z | stored token hash = typed value's hash; secret unchanged; checkout label still offered (classic + block) | `…section=vorgio` | ✓ |
+| leave unsaved after typing a token (admin menu "Dashboard") | change discarded | WT-d4v8n | `beforeunload` prompt (message ""), accepted; stored token hash still `4dcd71f94e20` | `/wp-admin/index.php` | ✓ |
+| other 13 fields, Plugins "Deaktivieren" / "Löschen" | as labelled | — | unchanged by the rework; previous review's full pass | — | ✓ (previous review) |
+
+Console: 11 messages, 0 errors, 0 warnings (JQMIGRATE / WooCommerce dependency-detection info only)
+Divergence: none — predicted: empty inputs with the placeholder, empty submit keeps both secrets, typed value replaces.
+
+## Step 3 — approved (2026-12-20)
+
+snagio: ticked

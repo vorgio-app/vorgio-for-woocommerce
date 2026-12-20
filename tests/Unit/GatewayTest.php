@@ -240,3 +240,57 @@ describe('availability by the cart\'s currency and tax rates', function () {
         expect((new Gateway())->is_available())->toBeFalse();
     });
 });
+
+it('renders the stored api token and webhook secret as empty password fields', function (string $key) {
+    $stored = 'stored-secret-'.$key.'-0123456789';
+    vorgio_test_set_settings([$key => $stored]);
+    $gateway = new Gateway();
+
+    $html = $gateway->generate_password_html($key, $gateway->form_fields[$key]);
+
+    expect($html)->not->toContain($stored)
+        ->and($html)->toContain('type="password"')
+        ->and($html)->toContain('value=""')
+        ->and($html)->toContain('placeholder="Stored — leave empty to keep"')
+        ->and($gateway->get_option($key))->toBe($stored);
+})->with(['api_token', 'webhook_secret']);
+
+it('renders an unset secret field empty without the stored placeholder', function () {
+    $gateway = new Gateway();
+
+    $html = $gateway->generate_password_html('api_token', $gateway->form_fields['api_token']);
+
+    expect($html)->toContain('value=""')
+        ->and($html)->toContain('placeholder=""')
+        ->and($gateway->settings)->not->toHaveKey('api_token');
+});
+
+it('keeps the stored api token and webhook secret when their fields are saved empty', function () {
+    vorgio_test_set_settings(['api_token' => 'act_stored-token', 'webhook_secret' => 'whsec_stored', 'title' => 'Old title']);
+    $GLOBALS['vorgio_wc_test_post'] = [
+        'woocommerce_vorgio_api_token' => '',
+        'woocommerce_vorgio_webhook_secret' => '  ',
+        'woocommerce_vorgio_title' => 'New title',
+    ];
+
+    (new Gateway())->process_admin_options();
+
+    $saved = get_option('woocommerce_vorgio_settings');
+    expect($saved['api_token'])->toBe('act_stored-token')
+        ->and($saved['webhook_secret'])->toBe('whsec_stored')
+        ->and($saved['title'])->toBe('New title');
+});
+
+it('replaces the stored api token and webhook secret with newly entered values', function () {
+    vorgio_test_set_settings(['api_token' => 'act_old', 'webhook_secret' => 'whsec_old']);
+    $GLOBALS['vorgio_wc_test_post'] = [
+        'woocommerce_vorgio_api_token' => ' act_new ',
+        'woocommerce_vorgio_webhook_secret' => 'whsec_new',
+    ];
+
+    (new Gateway())->process_admin_options();
+
+    $saved = get_option('woocommerce_vorgio_settings');
+    expect($saved['api_token'])->toBe('act_new')
+        ->and($saved['webhook_secret'])->toBe('whsec_new');
+});

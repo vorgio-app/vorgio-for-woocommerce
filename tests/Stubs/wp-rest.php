@@ -92,9 +92,83 @@ if (! class_exists('WC_Payment_Gateway', false)) {
             return $this->form_fields[$key]['default'] ?? $default;
         }
 
-        public function process_admin_options(): bool
+        /**
+         * Mirrors `WC_Settings_API::get_field_key()`.
+         */
+        public function get_field_key($key): string
         {
-            return true;
+            return 'woocommerce_'.$this->id.'_'.$key;
+        }
+
+        /**
+         * Mirrors `WC_Settings_API::generate_text_html()` as far as the
+         * input goes: its value is the stored option, escaped.
+         *
+         * @param array<string, mixed> $data
+         */
+        public function generate_text_html($key, $data)
+        {
+            $fieldKey = $this->get_field_key($key);
+
+            return '<input type="'.esc_attr((string) ($data['type'] ?? 'text')).'"'
+                .' name="'.esc_attr($fieldKey).'" id="'.esc_attr($fieldKey).'"'
+                .' value="'.esc_attr((string) $this->get_option($key)).'"'
+                .' placeholder="'.esc_attr((string) ($data['placeholder'] ?? '')).'" />';
+        }
+
+        /**
+         * Mirrors `WC_Settings_API::generate_password_html()`.
+         *
+         * @param array<string, mixed> $data
+         */
+        public function generate_password_html($key, $data)
+        {
+            $data['type'] = 'password';
+
+            return $this->generate_text_html($key, $data);
+        }
+
+        /**
+         * Mirrors `WC_Settings_API::validate_text_field()`, minus `wp_kses_post()`.
+         */
+        public function validate_text_field($key, $value)
+        {
+            return trim(stripslashes((string) ($value ?? '')));
+        }
+
+        /**
+         * Mirrors `WC_Settings_API::validate_password_field()`.
+         */
+        public function validate_password_field($key, $value)
+        {
+            return trim(stripslashes((string) ($value ?? '')));
+        }
+
+        /**
+         * Mirrors `WC_Settings_API::process_admin_options()`: reloads the
+         * stored settings, runs every field's posted value through
+         * `validate_<key>_field()`, `validate_<type>_field()` or the text
+         * validator, and stores the result.
+         */
+        public function process_admin_options()
+        {
+            $this->init_settings();
+            $post = $GLOBALS['vorgio_wc_test_post'] ?? [];
+
+            foreach ($this->form_fields as $key => $field) {
+                $value = $post[$this->get_field_key($key)] ?? null;
+                $type = (string) ($field['type'] ?? 'text');
+
+                if (is_callable([$this, 'validate_'.$key.'_field'])) {
+                    $this->settings[$key] = $this->{'validate_'.$key.'_field'}($key, $value);
+                } elseif (is_callable([$this, 'validate_'.$type.'_field'])) {
+                    $this->settings[$key] = $this->{'validate_'.$type.'_field'}($key, $value);
+                } else {
+                    $this->settings[$key] = $this->validate_text_field($key, $value);
+                }
+            }
+
+            return update_option('woocommerce_'.$this->id.'_settings', $this->settings);
         }
 
         public function is_available()

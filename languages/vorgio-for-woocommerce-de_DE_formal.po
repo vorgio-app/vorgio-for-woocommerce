@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: Vorgio\n"
 "Last-Translator: Vorgio\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-17T11:54:46+00:00\n"
+"PO-Revision-Date: 2026-12-20T11:56:24+00:00\n"
 "POT-Creation-Date: 2026-12-17T11:06:38+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
@@ -196,7 +196,7 @@ msgid "Customer"
 msgstr "Kunde"
 
 #: src/Checkout/PayloadBuilder.php:75
-#: src/Gateway.php:154
+#: src/Gateway.php:158
 msgid "Your invoice for order {order_number}"
 msgstr "Ihre Rechnung zur Bestellung {order_number}"
 
@@ -248,111 +248,111 @@ msgstr "Vorgio-API-Token"
 msgid "Create a token in Vorgio with the Payment-provider integration preset (act_…)."
 msgstr "Erstellen Sie in Vorgio einen Token mit der Integrationsvorlage für Zahlungsanbieter (act_…)."
 
-#: src/Gateway.php:81
+#: src/Gateway.php:83
 msgid "Vorgio base URL"
 msgstr "Vorgio-Basis-URL"
 
-#: src/Gateway.php:83
+#: src/Gateway.php:85
 msgid "Change only for testing against another Vorgio instance."
 msgstr "Nur ändern, wenn Sie gegen eine andere Vorgio-Instanz testen."
 
-#: src/Gateway.php:88
+#: src/Gateway.php:90
 msgid "Webhook secret"
 msgstr "Webhook-Secret"
 
-#: src/Gateway.php:90
+#: src/Gateway.php:92
 msgid "The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later."
 msgstr "Das Signing-Secret, das beim Anlegen des Webhooks in Vorgio einmal angezeigt wurde. Bewahren Sie es sorgfältig auf – es lässt sich später nicht erneut abrufen."
 
-#: src/Gateway.php:95
+#: src/Gateway.php:99
 msgid "Fulfilment trigger"
 msgstr "Auslöser für den Versand"
 
-#: src/Gateway.php:97
+#: src/Gateway.php:101
 msgid "When to mark the order as ready to ship."
 msgstr "Wann die Bestellung als versandbereit gilt."
 
-#: src/Gateway.php:101
+#: src/Gateway.php:105
 msgid "On invoice sent (trust pay-by-invoice)"
 msgstr "Bei Rechnungsversand (Kauf auf Rechnung vertrauen)"
 
-#: src/Gateway.php:102
+#: src/Gateway.php:106
 msgid "On invoice paid (wait for payment)"
 msgstr "Bei Zahlungseingang (auf die Zahlung warten)"
 
-#: src/Gateway.php:106
+#: src/Gateway.php:110
 msgid "Status after trigger"
 msgstr "Status nach dem Auslöser"
 
-#: src/Gateway.php:108
+#: src/Gateway.php:112
 msgid "WooCommerce order status to set when the trigger fires."
 msgstr "WooCommerce-Bestellstatus, der gesetzt wird, sobald der Auslöser eintritt."
 
-#: src/Gateway.php:112
+#: src/Gateway.php:116
 msgid "Processing"
 msgstr "In Bearbeitung"
 
-#: src/Gateway.php:113
+#: src/Gateway.php:117
 msgid "Completed"
 msgstr "Abgeschlossen"
 
-#: src/Gateway.php:117
+#: src/Gateway.php:121
 msgid "Default invoice language"
 msgstr "Standardsprache der Rechnung"
 
-#: src/Gateway.php:119
+#: src/Gateway.php:123
 msgid "Used when WooCommerce does not provide a customer locale."
 msgstr "Wird verwendet, wenn WooCommerce keine Sprache des Kunden liefert."
 
-#: src/Gateway.php:123
+#: src/Gateway.php:127
 msgid "German"
 msgstr "Deutsch"
 
-#: src/Gateway.php:124
+#: src/Gateway.php:128
 msgid "English"
 msgstr "Englisch"
 
-#: src/Gateway.php:128
+#: src/Gateway.php:132
 msgid "Sender name override"
 msgstr "Abweichender Absendername"
 
-#: src/Gateway.php:130
+#: src/Gateway.php:134
 msgid "Optional. Overrides the default sender name on the customer-facing email."
 msgstr "Optional. Ersetzt den Standard-Absendernamen in der E-Mail an den Kunden."
 
-#: src/Gateway.php:135
+#: src/Gateway.php:139
 msgid "Payment terms (days)"
 msgstr "Zahlungsziel (Tage)"
 
-#: src/Gateway.php:137
+#: src/Gateway.php:141
 msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
 msgstr "Tage, die der Kunde zum Bezahlen der Rechnung hat. Wird als due_offset_days an die Vorgio-Rechnung übergeben."
 
-#: src/Gateway.php:143
+#: src/Gateway.php:147
 msgid "Fallback tax rate (%)"
 msgstr "Ersatz-Steuersatz (%)"
 
-#: src/Gateway.php:145
+#: src/Gateway.php:149
 msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
 msgstr "Gilt nur, solange die Steuern in WooCommerce ausgeschaltet sind: Preise werden dann als Bruttopreise zu diesem Steuersatz gelesen. Ein leerer oder ungültiger Wert bedeutet 19 %. Bei eingeschalteten Steuern übernimmt jede Rechnung den Steuersatz ihrer Bestellung."
 
-#: src/Gateway.php:151
+#: src/Gateway.php:155
 msgid "Email subject"
 msgstr "E-Mail-Betreff"
 
-#: src/Gateway.php:153
+#: src/Gateway.php:157
 msgid "Available placeholders: {order_number}, {site_name}."
 msgstr "Verfügbare Platzhalter: {order_number}, {site_name}."
 
-#: src/Gateway.php:158
+#: src/Gateway.php:162
 msgid "Email body"
 msgstr "E-Mail-Text"
 
-#: src/Gateway.php:160
+#: src/Gateway.php:164
 msgid "Available placeholders: {order_number}, {site_name}, {customer_name}."
 msgstr "Verfügbare Platzhalter: {order_number}, {site_name}, {customer_name}."
 
-#: src/Gateway.php:161
+#: src/Gateway.php:165
 msgid ""
 "Hello {customer_name},\n"
 "\n"
@@ -368,15 +368,19 @@ msgstr ""
 "Mit freundlichen Grüßen\n"
 "{site_name}"
 
-#: src/Gateway.php:166
+#: src/Gateway.php:170
 msgid "Debug logging"
 msgstr "Debug-Protokoll"
 
-#: src/Gateway.php:168
+#: src/Gateway.php:172
 msgid "Log API requests + webhook deliveries to the WooCommerce log."
 msgstr "API-Anfragen und Webhook-Zustellungen im WooCommerce-Protokoll aufzeichnen."
 
-#: src/Gateway.php:190
+#: src/Gateway.php:193
+msgid "Stored — leave empty to keep"
+msgstr "Gespeichert — leer lassen, um es beizubehalten"
+
+#: src/Gateway.php:244
 msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
 msgstr "Wir konnten Ihre Rechnung nicht ausstellen. Bitte versuchen Sie es erneut oder kontaktieren Sie uns, wenn das Problem weiterhin besteht."
 

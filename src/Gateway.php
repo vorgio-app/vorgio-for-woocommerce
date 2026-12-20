@@ -75,6 +75,8 @@ class Gateway extends WC_Payment_Gateway
                 'type' => 'password',
                 'description' => __('Create a token in Vorgio with the Payment-provider integration preset (act_…).', 'vorgio-for-woocommerce'),
                 'default' => '',
+                // A browser must not autofill a saved login password into the empty field.
+                'custom_attributes' => ['autocomplete' => 'new-password'],
                 'desc_tip' => true,
             ],
             'api_base_url' => [
@@ -89,6 +91,8 @@ class Gateway extends WC_Payment_Gateway
                 'type' => 'password',
                 'description' => __('The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later.', 'vorgio-for-woocommerce'),
                 'default' => '',
+                // A browser must not autofill a saved login password into the empty field.
+                'custom_attributes' => ['autocomplete' => 'new-password'],
                 'desc_tip' => true,
             ],
             'fulfilment_trigger' => [
@@ -169,6 +173,56 @@ class Gateway extends WC_Payment_Gateway
                 'default' => 'no',
             ],
         ];
+    }
+
+    /**
+     * Renders a password field (API token, webhook secret) always empty, so
+     * the stored secret never reaches the browser. WooCommerce's default
+     * puts the stored value into the input's `value`. A stored secret is
+     * announced by the placeholder instead; {@see self::validate_password_field()}
+     * keeps it when the field is submitted empty.
+     *
+     * @param string $key
+     * @param array<string, mixed> $data
+     *
+     * @return string
+     */
+    public function generate_password_html($key, $data)
+    {
+        if (trim((string) $this->get_option($key)) !== '') {
+            $data['placeholder'] = __('Stored — leave empty to keep', 'vorgio-for-woocommerce');
+        }
+
+        $stored = $this->settings[$key] ?? null;
+        $this->settings[$key] = '';
+
+        try {
+            return parent::generate_password_html($key, $data);
+        } finally {
+            if ($stored === null) {
+                unset($this->settings[$key]);
+            } else {
+                $this->settings[$key] = $stored;
+            }
+        }
+    }
+
+    /**
+     * Keeps the stored secret when its field is submitted empty: the field
+     * is always rendered empty ({@see self::generate_password_html()}), so
+     * an empty value means "unchanged", not "remove". A new value replaces
+     * the stored one.
+     *
+     * @param string $key
+     * @param string|null $value
+     *
+     * @return string
+     */
+    public function validate_password_field($key, $value)
+    {
+        $posted = (string) parent::validate_password_field($key, $value);
+
+        return $posted !== '' ? $posted : (string) $this->get_option($key);
     }
 
     /**
