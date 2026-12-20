@@ -3,7 +3,7 @@ Contributors: vorgio
 Tags: woocommerce, invoice, e-rechnung, xrechnung, zugferd
 Requires at least: 6.4
 Tested up to: 7.2
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 Requires PHP: 8.2
 WC requires at least: 8.0
 WC tested up to: 11.3
@@ -93,6 +93,11 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 
 == Changelog ==
 
+= 1.0.1 =
+
+* Changed: the installation instructions name the wordpress.org plugin directory as the first route: Plugins → Add New Plugin, search for "Vorgio".
+* Changed: the release ZIP carries the plugin's `composer.json`, as the wordpress.org Plugin Check expects for a bundled `vendor/` folder.
+
 = 1.0.0 =
 
 * New: German translation of the whole interface in formal "Sie", loaded for both `de_DE` and `de_DE_formal`.
@@ -121,6 +126,10 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+
+Packaging update for the wordpress.org plugin directory; no change to how the plugin works.
 
 = 1.0.0 =
 

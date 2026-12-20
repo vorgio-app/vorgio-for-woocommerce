@@ -8,6 +8,13 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-20
+
+### Changed
+
+- The installation instructions name the wordpress.org plugin directory as the first route: Plugins → Add New Plugin, search for "Vorgio".
+- The release ZIP carries the plugin's `composer.json`, as the wordpress.org Plugin Check expects for a bundled `vendor/` folder.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

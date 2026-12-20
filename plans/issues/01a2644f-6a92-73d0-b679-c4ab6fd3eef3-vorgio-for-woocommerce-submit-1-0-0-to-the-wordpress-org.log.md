@@ -350,3 +350,33 @@ Goal: workflow has `push: tags v*` + `workflow_dispatch` (`dry_run`, default tru
 ## Step 4 — approved (2026-12-20)
 
 snagio: ticked
+commit: 2b1f4bf
+
+## Browser test (2026-12-20)
+
+- **Result:** SKIPPED — no browser-visible surface: directory assets, deploy workflow, runbook, readme.txt listing text, build script and a phpcs comment only (user's decision)
+
+## Triage (2026-12-20)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | design · follow-up issue — after wordpress.org approval: set `SVN_USERNAME`/`SVN_PASSWORD` + `WPORG_DEPLOY=true`, first deploy (manual run on the approved tag), review fixes as 1.0.x, README.md + app docs `10-woocommerce.md` (en + de) name wordpress.org as the first install route, optional readme/assets-only SVN update workflow on `main` | Plan cut scope (4 items merged) | file | size: separate piece of work that waits on the wordpress.org review (D1, user's decision) · L |
+
+Already done / elsewhere: 1 done by Step 4 (1.0.1 tag + accepted warnings in the runbook), 1 owned by 01a2644f-6ac8-721d-a633-db87bf247908 (the `github.com/vorgio/` links in `10-woocommerce.md`).
+Planning signal: none
+
+## Decision (2026-12-20)
+
+**Resolve — prepare 1.0.1 (user's decision).** Version bumped in the plugin header, `VORGIO_WC_VERSION` and `Stable tag`; 1.0.1 entries in `CHANGELOG.md` and `readme.txt` (changelog + upgrade notice); `.pot` regenerated. Tagging and submitting stay with the maintainer (deploy task).
+
+## Full suite (2026-12-20)
+
+- **Result:** GREEN — `composer test` run by the user before the resolve
+
+## Reconciliation (2026-12-20)
+
+- Version 1.0.1 in all three places; changelog entries in `CHANGELOG.md` and `readme.txt`; `bin/i18n.sh --check` passes.
+- App docs: handled by the follow-up issue and 01a2644f-6ac8-721d-a633-db87bf247908, not edited from here.
+- `composer build` → `dist/vorgio-for-woocommerce-1.0.1.zip`; scoped autoloader loads `Vorgio\WooCommerce\Plugin` and the scoped `VorgioClient`.
+- `composer stan` → `[OK] No errors`.
+- Deploy task: `deploy/pending/01a2644f-6a92-73d0-b679-c4ab6fd3eef3-tag-v1-0-1-and-submit-its-release-zip-to-wordpress-org.md` (manual).
