@@ -40,7 +40,7 @@ The plugin has only ever run against the stubs in `tests/Stubs`; it has never be
 - **Risks:** `reset` wipes the local shop data (local only); `wp wc hpos` subcommand names differ between WooCommerce versions — use the ones the installed version prints in `wp wc hpos --help`.
 - **Walkthrough:** none
 
-### Step 2 — Checkout and webhook scenarios 1–6 pass against vorgio.app test mode — ⬜ todo
+### Step 2 — Checkout and webhook scenarios 1–6 pass against vorgio.app test mode — ✅ done
 
 - **Goal:** with HPOS on and the shop in German, scenarios 1–6 of the issue are walked and each passes: classic checkout logged-in, block checkout guest (order `on-hold`, invoice in test mode, mail in the mail history, `invoice.sent` moves the order per "Fulfilment trigger"), `invoice.paid`, `invoice.cancelled`, wrong token, reload/retry with one invoice. A result table (scenario · order id · invoice number · expected · seen · pass/fail) goes to the log, no names, addresses or emails. A failing scenario is logged as a 🔴 finding for the triage, not fixed silently.
 - **Prerequisite (ask, don't create):** the maintainer supplies the test-mode token and webhook secret for `.env` and runs `cloudflared tunnel --url http://localhost:8080`, registering `<tunnel>/wp-json/vorgio/v1/webhook` in Vorgio for `invoice.sent`, `invoice.paid`, `invoice.cancelled`, `invoice.reminder_sent`.
