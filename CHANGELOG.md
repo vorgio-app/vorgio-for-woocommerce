@@ -8,7 +8,7 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-17
+## [1.0.0] - 2026-12-20
 
 ### Added
 

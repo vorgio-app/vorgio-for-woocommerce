@@ -789,3 +789,15 @@ Goal: one spec per README scenario 1–9 plus 00 (signature), a stub with no dep
 ## Step 3c — approved (2026-12-20)
 
 snagio: ticked
+commit: 8aa5a0f
+
+## Decision (2026-12-20)
+
+- **Step 4, part 1 only:** the maintainer allows pushing `main` and watching CI (the new `e2e` job included). The tag `v1.0.0` is **not** approved yet: Step 4 stops before `git tag` and returns `NEEDS DECISION:` with the CI result, so the maintainer can still wait for the vorgio.app deploy `01a2930c-8354-7007-a7b2-46061bb98d8c`.
+
+## Step 4 — started (2026-12-20)
+
+base_sha: 8aa5a0f1388f56dcebe0d46c5a58014b5d5068b8
+mode: fresh
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.log.md
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.md
