@@ -801,3 +801,84 @@ base_sha: 8aa5a0f1388f56dcebe0d46c5a58014b5d5068b8
 mode: fresh
 dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.log.md
 dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.md
+
+## Step 4 — progress (2026-12-20)
+
+Part 1 done, stopped before the tag (Decision: no tag without the maintainer's go-ahead).
+
+- Version check (release.yml logic, TAG=v1.0.0) → tag=1.0.0 header=1.0.0 VORGIO_WC_VERSION=1.0.0 stable_tag=1.0.0
+- `CHANGELOG.md` — 1.0.0 dated 2026-12-20 (was 2026-12-17); readme.txt carries no date. Re-date if the tag lands on another day.
+- `bin/i18n.sh --check` → ==> languages/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match.
+- `composer stan` → [OK] No errors
+- commit: bc7b4d1, pushed to origin/main
+- CI https://github.com/vorgio-app/vorgio-for-woocommerce/actions/runs/50646231622 → success (End-to-end (stub), Translations, PHPStan, Pest 8.2/8.3/8.4/8.5, Build plugin ZIP, Code style: all success)
+- tree: 3ac6a372bcf3607074ee3966f09699a719db9f5e
+- No tag created or pushed; no GitHub release.
+
+## Decision (2026-12-20)
+
+- **Go-ahead for the tag (2026-12-20):** after CI run https://github.com/vorgio-app/vorgio-for-woocommerce/actions/runs/50646231622 went green on `bc7b4d1`, the maintainer answered "Tag now": create and push `v1.0.0`, let `release.yml` attach the ZIP, and prove that ZIP on a reset shop. The maintainer accepts tagging before the vorgio.app deploy `01a2930c-8354-7007-a7b2-46061bb98d8c`.
+
+## Step 4 — implemented (2026-12-20)
+
+base_sha: 8aa5a0f1388f56dcebe0d46c5a58014b5d5068b8
+
+### Changed
+- `CHANGELOG.md` — 1.0.0 entry dated 2026-12-20, the tag day (commit bc7b4d1, pushed before the tag; see `progress`)
+- tag `v1.0.0` → bc7b4d11cc1059c7000f5a9d3b136a9c7e9f3a2d, pushed on the maintainer's go-ahead ("Tag now"). Pre-checks: origin/main = bc7b4d1 = headSha of green CI run https://github.com/vorgio-app/vorgio-for-woocommerce/actions/runs/50646231622; no local/remote tag v1.0.0 and no release before tagging.
+- GitHub release https://github.com/vorgio-app/vorgio-for-woocommerce/releases/tag/v1.0.0 (not draft, not prerelease), created by release.yml
+- Local shop left reset, in ZIP mode with the release ZIP, gateway back on vorgio.app from `.env` (`bin/wp-env.sh gateway` → base URL https://vorgio.app, token set, webhook secret set)
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+bin/i18n.sh --check → ==> languages/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match.
+gh run watch 50647290313 --exit-status → all steps ✓ (Check tag matches the plugin version, Test, Build, Attach plugin ZIP to GitHub Release); conclusion success — https://github.com/vorgio-app/vorgio-for-woocommerce/actions/runs/50647290313
+gh release view v1.0.0 --json assets → vorgio-for-woocommerce-1.0.0.zip (379916 bytes)
+gh release download v1.0.0 -p '*.zip' -D .cache/release → sha256 2680842ab95d54df66554c816ec6bd92238f5a0a68c7d79da055e6eb4de9835e
+bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=.cache/release/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up → Plugin: installed from the ZIP (ZIP mode until 'bin/wp-env.sh reset')
+bin/wp-env.sh wp plugin list --name=vorgio-for-woocommerce --fields=status,version → active	1.0.0
+composer stan → [OK] No errors
+```
+tree: 3ac6a372bcf3607074ee3966f09699a719db9f5e
+
+### Self-critique
+- The tag points at exactly the commit CI tested (bc7b4d1); release.yml re-ran its own version check and tests on it.
+- The clean-shop proof covers install + activate only; checkout flows on the release ZIP were not re-run (the same code passed scenarios 1–9 and the e2e job).
+- Still open outside this repo: vorgio.app deploy 01a2930c-8354-7007-a7b2-46061bb98d8c (invoices:cancel, invoice URL) — orphan clean-up untested and "View in Vorgio" link hidden until it lands; the maintainer accepted tagging before it.
+
+### Pressure-test questions for the reviewer
+1. Does `git rev-parse v1.0.0^{commit}` equal the headSha of CI run 50646231622 (bc7b4d1)?
+2. Is the release asset the only one and named exactly `vorgio-for-woocommerce-1.0.0.zip`?
+
+## Step 4 — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: version 1.0.0 in all three places (plugin header `Version: 1.0.0`, `VORGIO_WC_VERSION`, readme `Stable tag: 1.0.0`); `CHANGELOG.md` `## [1.0.0] - 2026-12-20` = tag day; `readme.txt` changelog carries no date, so no change needed there · diff limited to `CHANGELOG.md` date + plan marker · `bin/i18n.sh --check` re-run → languages/ is current, de_DE complete (0 untranslated, 0 fuzzy) · `composer stan` re-run → [OK] No errors · tag/release checks read-only: `git rev-parse v1.0.0^{commit}` = origin/main = HEAD = bc7b4d11cc1059c7000f5a9d3b136a9c7e9f3a2d, `git ls-remote --tags origin v1.0.0` same sha; release run 50647290313 headBranch v1.0.0, conclusion success; release not draft, not prerelease · slow steps (release download, `bin/wp-env.sh reset`/`up` from the ZIP) taken from the log (logged, tree match); local cross-checks: `shasum -a 256 .cache/release/vorgio-for-woocommerce-1.0.0.zip` matches the logged 2680842a…835e, `wp plugin list` → active 1.0.0, gateway `api_base_url` https://vorgio.app with token and webhook secret set (values not printed) · Review hardest: go-ahead ("Tag now") recorded before the tag; triage fix steps 3b and 3c are done in the index, no fix step open when the tag was asked for · self-critique: install/activate-only proof on the release ZIP is what the step asks; open vorgio.app deploy 01a2930c-8354-7007-a7b2-46061bb98d8c is outside this repo and was accepted by the maintainer · walkthrough n/a (`none`)
+
+### Answers to the pressure-test questions
+1. Yes. `git rev-parse v1.0.0^{commit}` → bc7b4d11cc1059c7000f5a9d3b136a9c7e9f3a2d; `gh run view 50646231622 --json headSha,conclusion` → headSha bc7b4d11cc1059c7000f5a9d3b136a9c7e9f3a2d, success. The remote tag points at the same sha.
+2. Yes. `gh release view v1.0.0 --json assets` → exactly one asset, `vorgio-for-woocommerce-1.0.0.zip`, 379916 bytes.
+
+## Step 4 — approved (2026-12-20)
+
+snagio: ticked

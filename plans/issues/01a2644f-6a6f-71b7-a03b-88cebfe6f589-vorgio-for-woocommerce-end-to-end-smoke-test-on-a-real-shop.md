@@ -108,7 +108,7 @@ The plugin has only ever run against the stubs in `tests/Stubs`; it has never be
 - **Risks:** Docker-in-CI time and flakiness — keep it to one job, retry 0, and a clear skip if Docker is missing; the stub must not drift from the real API (take the shapes from `vorgio-php`'s fixtures or the API reference).
 - **Walkthrough:** none
 
-### Step 4 — Tag v1.0.0 on the go-ahead and prove the release ZIP on a clean shop — 🔨 in progress
+### Step 4 — Tag v1.0.0 on the go-ahead and prove the release ZIP on a clean shop — ✅ done
 
 - **Goal:** Version checks pass in all three places, the CHANGELOG / readme date names the tag day, `bin/i18n.sh --check` passes, `main` is pushed and CI green. Then, only after the maintainer's explicit go-ahead (`AskUserQuestion`), `git tag v1.0.0 && git push origin v1.0.0`; the release workflow attaches the ZIP; the ZIP downloaded from the release installs and activates on a reset shop.
 - **Files:** `CHANGELOG.md`, `readme.txt` — date only if the tag day differs (committed and pushed before the tag).
