@@ -67,7 +67,7 @@ submission runbook in README.md. Everything after approval goes to a follow-up i
 - **Risks:** the e2e `testMatch` (`tests/e2e`, `*.spec.ts`) must not reach `tools/`; the spec changes the shop, so it ends with `bin/wp-env.sh gateway` like the suite's teardown.
 - **Walkthrough:** none
 
-### Step 4 — Add the gated SVN deploy workflow and the submission runbook in README.md — ⬜ todo
+### Step 4 — Add the gated SVN deploy workflow and the submission runbook in README.md — ✅ done
 
 - **Goal:** `.github/workflows/wporg-deploy.yml` deploys a `v*` tag to the plugin's SVN: it builds the ZIP the same way as `release.yml` (version check, tests, `composer build`), then runs `10up/action-wordpress-plugin-deploy` with `BUILD_DIR: dist/vorgio-for-woocommerce`, `ASSETS_DIR: .wordpress-org` and the secrets `SVN_USERNAME` / `SVN_PASSWORD`. It is gated by `vars.WPORG_DEPLOY == 'true'` and offers `workflow_dispatch` with a `dry_run` input (D4). README.md gets a section "Releasing to wordpress.org": the submission checklist (account `vorgio`, Plugin Check, which ZIP to upload per D5, answering review mails), and after approval setting the secrets and the variable and pushing the first tag. It also names `tools/wporg-assets/render.mjs` and the screenshot spec, and the "CI and releases" paragraph mentions the new workflow.
 - **Files:** `.github/workflows/wporg-deploy.yml` — new; `README.md` — new section + CI paragraph.

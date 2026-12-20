@@ -1,0 +1,98 @@
+name: Deploy to wordpress.org
+
+# Commits a pushed v* tag to the plugin's wordpress.org SVN: the scoped build
+# output goes to trunk/ and tags/<version>/, .wordpress-org/ goes to assets/.
+# This workflow never creates a tag itself.
+#
+# Off until the maintainer switches it on: a tag push deploys only when the
+# repository variable WPORG_DEPLOY is 'true'; otherwise the job is skipped, not
+# failed, so a tag pushed while the plugin is still in review stays harmless.
+# A manual run (Actions → Deploy to wordpress.org → Run workflow, on a tag)
+# defaults to a dry run that checks out SVN and stages the files without
+# committing (it still needs the SVN_USERNAME / SVN_PASSWORD secrets, which the
+# action checks first); a manual run with dry_run off also needs WPORG_DEPLOY.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Stage the SVN commit without committing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One SVN commit at a time; a second tag waits instead of racing the first.
+concurrency:
+  group: wporg-deploy
+  cancel-in-progress: false
+
+jobs:
+  wporg-deploy:
+    name: Build + deploy plugin to wordpress.org SVN
+    runs-on: ubuntu-latest
+    if: >-
+      vars.WPORG_DEPLOY == 'true'
+      || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer:v2
+
+      # Same check as release.yml: the tag must name the version the plugin
+      # declares in all three places. A manual run must be started on a tag.
+      - name: Check tag matches the plugin version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::Run this workflow on a v* tag, not on the $REF_TYPE $TAG."
+            exit 1
+          fi
+          version="${TAG#v}"
+          header="$(grep -oE '^ \* Version: [0-9]+\.[0-9]+\.[0-9]+$' vorgio-for-woocommerce.php | awk '{print $3}')"
+          constant="$(grep -oE "^define\('VORGIO_WC_VERSION', '[0-9]+\.[0-9]+\.[0-9]+'\);$" vorgio-for-woocommerce.php | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+          stable="$(grep -oE '^Stable tag: [0-9]+\.[0-9]+\.[0-9]+$' readme.txt | awk '{print $3}')"
+          echo "tag=$version header=$header VORGIO_WC_VERSION=$constant stable_tag=$stable"
+          if [ "$version" != "$header" ] || [ "$version" != "$constant" ] || [ "$version" != "$stable" ]; then
+            echo "::error::Tag $TAG does not match the plugin version (header $header, VORGIO_WC_VERSION $constant, Stable tag $stable)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Test
+        run: composer test
+
+      # Leaves the staged plugin tree, the same files as the release ZIP, in
+      # dist/vorgio-for-woocommerce/. That tree, never the source tree, becomes
+      # SVN trunk/.
+      - name: Build
+        run: composer build
+
+      # The secrets reach the action only as environment variables; the
+      # action passes them to `svn commit` itself and GitHub masks them in the log.
+      - name: Deploy to wordpress.org SVN
+        uses: 10up/action-wordpress-plugin-deploy@2.3.0
+        with:
+          dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: vorgio-for-woocommerce
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_DIR: dist/vorgio-for-woocommerce
+          ASSETS_DIR: .wordpress-org

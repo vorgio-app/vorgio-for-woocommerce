@@ -65,13 +65,15 @@ bin/wp-env.sh wp plugin install plugin-check --activate
 bin/wp-env.sh wp plugin check vorgio-for-woocommerce
 ```
 
-It must report no errors. Fix a finding in `src/` and rebuild; never edit `build/output/` or `dist/`.
+It must report no errors, and no warnings except the two accepted ones named in [Releasing to wordpress.org](#releasing-to-wordpressorg). Fix a finding in `src/` and rebuild; never edit `build/output/` or `dist/`.
 
 ### CI and releases
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request against it: `composer test` on PHP 8.2, 8.3, 8.4 and 8.5, `composer stan`, `composer lint`, `bin/i18n.sh --check`, and `composer build`, whose ZIP is uploaded as the workflow artifact `vorgio-for-woocommerce-zip`. The `e2e` job installs that ZIP in the Docker shop and runs the [end-to-end suite](#end-to-end-suite) against the stub; on a failure it uploads the Playwright report as `e2e-report`.
 
 `.github/workflows/release.yml` runs only when a maintainer pushes a tag `v<version>`; it never creates a tag itself. It fails unless the tag matches the plugin header `Version`, `VORGIO_WC_VERSION` and the `Stable tag` in `readme.txt`. Then it runs the tests, builds the ZIP and attaches `vorgio-for-woocommerce-<version>.zip` to the GitHub release for that tag, with generated release notes.
+
+`.github/workflows/wporg-deploy.yml` commits the same tag to the plugin's wordpress.org SVN: the same version check, tests and build, then the built plugin folder `dist/vorgio-for-woocommerce/` goes to `trunk/` and `tags/<version>/`, and `.wordpress-org/` to `assets/`. It stays off until the repository variable `WPORG_DEPLOY` is `true`: until then a tag push skips the job instead of failing it. See [Releasing to wordpress.org](#releasing-to-wordpressorg).
 
 Before tagging, make these changes and merge them to `main`:
 
@@ -136,6 +138,36 @@ npm run test:e2e
 The suite changes the shop: it places orders, switches HPOS and the language back and forth (it ends on HPOS on and `en_US`), and deletes and reinstalls the plugin ZIP in scenario 9. At the end it runs `bin/wp-env.sh gateway`, so the gateway points at the backend in `.env` again. In `bin/wp-env.sh gateway`, a `VORGIO_WC_*` variable set in the environment takes precedence over its line in `.env`. That is how the suite points the gateway at the stub. Without Docker the specs are skipped, not failed.
 
 `E2E_TARGET=vorgio npm run test:e2e` runs the same specs against the backend in `.env` (vorgio.app test mode, set up as in steps 2–4 above, with the tunnel running). Vorgio then sends the webhooks itself. Marking an invoice paid and cancelling it go through the API with the `.env` token, and a spec skips with a reason when the token lacks the ability to do so. Never run this mode in CI.
+
+### Releasing to wordpress.org
+
+The plugin is submitted to the wordpress.org plugin directory once; after approval, every release tag can also deploy to the plugin's SVN. Nothing here happens without the maintainer's go-ahead.
+
+**Directory assets.** `.wordpress-org/` holds only finished files; the deploy replaces the SVN `assets/` folder with it, so a file deleted here disappears from the listing. The icon and banners are rendered from `tools/wporg-assets/icon.svg` and `tools/wporg-assets/banner.html` with `node tools/wporg-assets/render.mjs`. The four screenshots that `readme.txt` describes under `== Screenshots ==` come from the Docker shop against the API stub, in ZIP mode as for the [end-to-end suite](#end-to-end-suite): `npx playwright test --config=tools/wporg-screenshots/playwright.config.ts` (spec `tools/wporg-screenshots/screenshots.spec.ts`). Commit the changed files before the tag; an asset change reaches wordpress.org with the next deployed version.
+
+**Submitting:**
+
+1. Log in to wordpress.org as `vorgio`, the account named under `Contributors:` in `readme.txt`. wordpress.org accepts only real account names there, and the submitting account owns the plugin.
+2. Submit the release ZIP of a tag from its GitHub release, never a local build. The `v1.0.0` ZIP predates the Plugin Check fixes and the `readme.txt` installation text, so with the maintainer's go-ahead release `1.0.1` first (the steps under [CI and releases](#ci-and-releases)) and submit `vorgio-for-woocommerce-1.0.1.zip`.
+3. Run [Plugin Check](#plugin-check) on that ZIP in ZIP mode:
+
+   ```bash
+   bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=<path to the downloaded release ZIP> bin/wp-env.sh up
+   bin/wp-env.sh wp plugin install plugin-check --activate
+   bin/wp-env.sh wp plugin check vorgio-for-woocommerce
+   ```
+
+   It must report no errors and only these two warnings: `PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound` in `src/Plugin.php` and `vorgio-for-woocommerce.php`. Both are accepted: these calls register the plugin's own `languages/` folder, so the bundled `de_DE` and `de_DE_formal` translations load. Without them a shop shows English until translate.wordpress.org has German language packs, and a ZIP install never gets German. Name this in the reply if the review asks about it.
+4. Upload the ZIP at https://wordpress.org/plugins/developers/add/ and check the slug in the confirmation mail: it must be `vorgio-for-woocommerce`, the slug the deploy workflow uses.
+5. Answer the review mails from the `vorgio` account's address. Release each fix as a normal `1.0.x` tag and send its release ZIP as the mail asks. `WPORG_DEPLOY` stays unset during the review, so these tags only create GitHub releases.
+
+**After approval:** wordpress.org opens the SVN repository `https://plugins.svn.wordpress.org/vorgio-for-woocommerce/`.
+
+1. In the GitHub repository under **Settings → Secrets and variables → Actions**, add the secrets `SVN_USERNAME` (`vorgio`) and `SVN_PASSWORD` (the SVN password set in the `vorgio` profile on wordpress.org), and the variable `WPORG_DEPLOY` with the value `true`.
+2. Under **Actions → Deploy to wordpress.org → Run workflow**, pick the approved tag and keep `dry_run` on. The log lists the files staged for `trunk/`, `tags/<version>/` and `assets/` without committing them.
+3. Run it again on the same tag with `dry_run` off. That is the first deploy; the tag already exists, so pushing it again would not start the workflow.
+
+From then on, pushing a tag `v<version>` runs `release.yml` and `wporg-deploy.yml`. A version already under `tags/` in SVN is left alone, and setting `WPORG_DEPLOY` to anything but `true` switches the deploy off again.
 
 ### Local WordPress
 

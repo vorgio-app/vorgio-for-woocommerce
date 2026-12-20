@@ -278,3 +278,75 @@ Goal: the four PNGs (1280 px wide; 1633/1070/2444/1855 px tall) opened and read 
 ## Step 3 — approved (2026-12-20)
 
 snagio: ticked
+commit: 3027b55
+
+## Step 4 — started (2026-12-20)
+
+base_sha: 3027b5599054693f5b59a47ce5719ddf6358fee8
+mode: fresh
+dirty: plans/issues/01a2644f-6a92-73d0-b679-c4ab6fd3eef3-vorgio-for-woocommerce-submit-1-0-0-to-the-wordpress-org.log.md
+dirty: plans/issues/01a2644f-6a92-73d0-b679-c4ab6fd3eef3-vorgio-for-woocommerce-submit-1-0-0-to-the-wordpress-org.md
+
+## Step 4 — implemented (2026-12-20)
+
+base_sha: 3027b55
+
+### Changed
+- `.github/workflows/wporg-deploy.yml` — new. Triggers: `push` on `v*` tags and `workflow_dispatch` with a boolean `dry_run` input (default true); no `pull_request` trigger. Job gate `vars.WPORG_DEPLOY == 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)`: without the variable a tag push skips the job (it does not fail it), and a manual run can only be a dry run. Steps: checkout, PHP 8.2, the version check copied from `release.yml` (plus a check that the run is on a tag, so a manual run on a branch fails clearly), `composer install`, `composer test`, `composer build`, then `10up/action-wordpress-plugin-deploy@2.3.0` with `dry-run` set only on dispatch, and env `SVN_USERNAME`/`SVN_PASSWORD` from secrets, `SLUG: vorgio-for-woocommerce`, `VERSION` from the version step, `BUILD_DIR: dist/vorgio-for-woocommerce` (the staged scoped tree `build.sh` leaves behind, same files as the ZIP), `ASSETS_DIR: .wordpress-org`. `permissions: contents: read`, `concurrency: wporg-deploy` with no cancel.
+- `README.md` — "CI and releases" gets a paragraph on the new workflow and its gate. "Plugin Check" now says "no warnings except the two accepted ones" and links to the runbook. New section `### Releasing to wordpress.org` (before "Local WordPress"): directory assets (`tools/wporg-assets/render.mjs`, `tools/wporg-screenshots/playwright.config.ts` / `screenshots.spec.ts`, `.wordpress-org/` replaces SVN `assets/` with delete); submission checklist (log in as account `vorgio`; submit a tag's GitHub release ZIP, never a local build; Plugin Check in ZIP mode; upload URL and slug check; review mails answered as 1.0.x tags while `WPORG_DEPLOY` stays unset); after approval (secrets + variable, dry run on the approved tag, then a run with dry_run off as the first deploy, since re-pushing the tag would not trigger it).
+- **Also** (attached from Step 1): the runbook says the `v1.0.0` ZIP predates the Plugin Check fixes and the readme.txt installation text, so release `1.0.1` with the maintainer's go-ahead and submit that release ZIP (D5). It names the 2 accepted `PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound` warnings (`src/Plugin.php`, `vorgio-for-woocommerce.php`) and why they stay (bundled de_DE / de_DE_formal translations; ZIP installs never get language packs).
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest .github/workflows/wporg-deploy.yml → no output, exit=0
+composer stan → [OK] No errors
+```
+No PHP changed, so there is no formatter or Pest run (`composer format`/`lint` cover PHP only). Checked the action's inputs against upstream `action.yml`/`deploy.sh` at 2.3.0 (via `gh api`): `dry-run` input; `if $INPUT_DRY_RUN` gets the literal `true`/`false` our expression produces; SVN creds are needed only for a real run; `VERSION` and `BUILD_DIR` env are honoured; `rsync … trunk/ --delete --delete-excluded` from BUILD_DIR; assets rsync `--delete`; when `tags/$VERSION` already exists it prints a message and exits 0.
+tree: ea74313bb6957835afb99b8bea19fd43094234f4
+
+### Self-critique
+- Gate design: a manual run with `dry_run` off and no `WPORG_DEPLOY` is skipped silently, not failed. I chose that so the variable is the single switch for any real commit, and the README says a real manual run needs the variable. An alternative was to allow a real dispatch without the variable, but that would let a single click skip D4.
+- The action is pinned to the release tag `@2.3.0`, not a commit SHA, which matches the repo's other actions (`@v7`, `@v2`, `@v3`). The secrets are passed only as step `env:`, never in a `run:` line. The upstream script itself passes `--password` on the `svn commit` command line, where GitHub masks it in the log.
+- A dry run before approval fails at `svn checkout`, because the SVN repo does not exist yet. The README places the dry run after approval, so I did not add a guard.
+- Least sure: the wording about where the SVN password comes from ("the SVN password set in the `vorgio` profile on wordpress.org"). wordpress.org now issues a separate SVN password under the profile's Account & Security. I could not check the exact label without logging in.
+
+### Pressure-test questions for the reviewer
+1. Gate: on a `push` tag event `inputs.dry_run` is null, so without `vars.WPORG_DEPLOY == 'true'` the job-level `if:` is false and the job shows as skipped. Confirm no step and no secret is evaluated in that case.
+2. `dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}` yields `false` on push and `true`/`false` on dispatch. Does `deploy.sh`'s `if $INPUT_DRY_RUN` get a usable boolean in every case?
+3. Does `BUILD_DIR: dist/vorgio-for-woocommerce` hold exactly the release ZIP's content, with nothing from the source tree (the staged dir is zipped as-is in `build/build.sh`)?
+4. Runbook: are the steps right that the first deploy must be a manual run with dry_run off on the existing approved tag, and that 1.0.1, not 1.0.0, is the ZIP to submit (D5)?
+
+## Step 4 — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `.github/workflows/wporg-deploy.yml:12` — header comment now says a dry run still needs the `SVN_USERNAME` / `SVN_PASSWORD` secrets (upstream `deploy.sh` 2.3.0, lines 39–47, exits 1 without them before the dry-run check; the implementer's log claimed creds are needed only for a real run). +2/−1 lines — `docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:latest .github/workflows/wporg-deploy.yml` → no output, exit 0
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: workflow has `push: tags v*` + `workflow_dispatch` (`dry_run`, default true), no `pull_request`; version check copied from `release.yml` plus a ref-type guard; install/test/build; `10up/action-wordpress-plugin-deploy@2.3.0` with `BUILD_DIR: dist/vorgio-for-woocommerce`, `ASSETS_DIR: .wordpress-org`, secrets only as step `env:`; gate `vars.WPORG_DEPLOY == 'true' || (dispatch && inputs.dry_run)`. README: "CI and releases" paragraph, Plugin Check line, "Releasing to wordpress.org" section (account `vorgio`, Plugin Check in ZIP mode, D5 1.0.1 ZIP, review mails, secrets/variable, dry run, first deploy, render.mjs + screenshot spec) · **Also** line covered (1.0.1 per D5, both `load_plugin_textdomainFound` warnings with reason) · actionlint run myself (fast) → clean, before and after the review edit · `composer stan` → [OK] No errors · conventions: Non-negotiables (release only with go-ahead: runbook says so, workflow is off by default), Framework/Tests (no PHP changed) · upstream `action.yml`/`deploy.sh` at 2.3.0 read via `gh api`: `INPUT_DRY_RUN` from the `dry-run` input, `VERSION`/`BUILD_DIR`/`ASSETS_DIR` env honoured, `rsync "$BUILD_DIR/" trunk/ --delete --delete-excluded`, assets `rsync --delete`, early exit 0 when `tags/$VERSION` exists (before assets, matching the README's "asset change reaches wordpress.org with the next deployed version") · self-critique: one claim false (creds in dry run), harmless because the runbook sets the secrets before the dry run; fixed the workflow comment · README paths/anchors exist (`tools/wporg-assets/render.mjs`, `tools/wporg-screenshots/*.ts`, `#plugin-check`, `#ci-and-releases`, `#end-to-end-suite`, `#releasing-to-wordpressorg`), `Contributors: vorgio` in readme.txt, `VORGIO_WC_PLUGIN_ZIP` ZIP mode in `bin/wp-env.sh` · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Yes. On a tag push `github.event_name` is `push`, so the second operand is false whatever `inputs.dry_run` is (null); without `WPORG_DEPLOY == 'true'` the job-level `if:` is false, the job is skipped, and no step runs, so no step `env:` (secrets) is evaluated. No `pull_request` trigger exists.
+2. Yes. `push`: `false && …` → `false`; dispatch: the boolean input → `true`/`false`. `action.yml` passes it as `INPUT_DRY_RUN`, and `if $INPUT_DRY_RUN` runs the `true`/`false` builtins. The default `false` matches too.
+3. Yes. `build/build.sh` stages `dist/vorgio-for-woocommerce/` (required files, scoped `src`/`vendor`, `assets`, `languages`, regenerated autoloader, project `composer.json`), zips that folder as-is, and never removes it, so BUILD_DIR equals the ZIP content and holds nothing else from the source tree.
+4. Yes. A re-push of an existing tag does not fire `push`, so the first deploy is a dispatch with dry_run off once `WPORG_DEPLOY=true` (the gate admits it). The `v1.0.0` ZIP predates Step 1's ZIP changes (composer.json, phpcs comments, readme.txt Installation), so D5 calls for submitting the 1.0.1 release ZIP after the maintainer's go-ahead, as written.
+
+## Step 4 — approved (2026-12-20)
+
+snagio: ticked
