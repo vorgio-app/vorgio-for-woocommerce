@@ -38,7 +38,7 @@ The plugin's interface is available in English and in German (formal "Sie", for 
 
 == Installation ==
 
-1. Upload the plugin ZIP through **Plugins → Add New → Upload**, or extract it to `wp-content/plugins/vorgio-for-woocommerce`.
+1. In **Plugins → Add New Plugin**, search for "Vorgio" and click **Install Now** on **Vorgio for WooCommerce**. Without access to the plugin directory, upload the plugin ZIP from the GitHub release through **Plugins → Add New Plugin → Upload Plugin** instead, or extract it to `wp-content/plugins/vorgio-for-woocommerce`.
 2. Activate **Vorgio for WooCommerce**.
 3. In **WooCommerce → Settings → Payments**, enable **Pay by invoice (Vorgio)** and click **Manage**.
 4. Paste your Vorgio API token (`act_…`) and webhook secret. Pick a fulfilment trigger and default language.

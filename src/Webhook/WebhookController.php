@@ -536,6 +536,10 @@ final class WebhookController
             return null;
         }
 
+        // The meta lookup runs only for a webhook without `wc_order_id` metadata,
+        // is limited to one order of this gateway and goes through the WC_Order
+        // CRUD query, so it stays HPOS-safe; there is no indexed column to use instead.
+        // phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
         $orders = wc_get_orders([
             'limit' => 1,
             'meta_key' => CheckoutHandler::META_INVOICE_ID,
@@ -543,6 +547,7 @@ final class WebhookController
             'payment_method' => Gateway::ID,
             'return' => 'objects',
         ]);
+        // phpcs:enable WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
 
         $first = is_array($orders) && $orders !== [] ? $orders[0] : null;
 

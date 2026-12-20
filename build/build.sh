@@ -88,6 +88,12 @@ JSON
     rm -rf vendor-dump composer.json
 )
 
+# Ship the project's composer.json next to the bundled vendor/: wordpress.org's
+# Plugin Check warns (missing_composer_json_file) when a plugin carries a vendor
+# folder without the manifest that says where it came from. Copied after the
+# autoloader dump, which needs its own throwaway composer.json in that folder.
+cp "$ROOT/composer.json" "$STAGING/composer.json"
+
 echo "==> Zipping"
 mkdir -p "$ROOT/dist"
 cd "$ROOT/dist"
@@ -96,7 +102,7 @@ cd "$ROOT"
 
 echo "==> Checking ZIP contents"
 ZIP_LISTING="$(unzip -Z1 "$ZIP_PATH")"
-for file in "${REQUIRED_FILES[@]}" "${REQUIRED_TRANSLATIONS[@]}"; do
+for file in "${REQUIRED_FILES[@]}" "${REQUIRED_TRANSLATIONS[@]}" composer.json; do
     if ! grep -qxF "$SLUG/$file" <<<"$ZIP_LISTING"; then
         echo "ZIP is missing $SLUG/$file" >&2
         exit 1
