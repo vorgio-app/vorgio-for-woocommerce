@@ -666,7 +666,7 @@ it('only notes invoice.cancelled on an order past waiting for payment', function
 
     expect($response->get_status())->toBe(200)
         ->and($order->get_status())->toBe($status)
-        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_date_paid())->toBeNull()
         ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => sprintf(VORGIO_TEST_WEBHOOK_CANCELLED_NOTE, '2026-0351')]])
         ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.cancelled']);
 })->with(['processing', 'completed', 'cancelled', 'failed']);
@@ -858,7 +858,7 @@ it('moves an order on whose retry took over an invoice the order had noted as fo
         ->and(vorgio_test_note_texts($order))->toContain(sprintf(VORGIO_TEST_FOREIGN_NOTE, 'invoice.sent', '2026-0042'))
         ->and(end($notesAfterTakeover))->toBe(['type' => 'status', 'fn' => 'Vorgio invoice 2026-0042 was sent with an earlier checkout attempt.'])
         ->and($order->get_status())->toBe('processing')
-        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_date_paid())->toBeNull()
         ->and($order->get_notes())->toBe($notesAfterTakeover);
 });
 
@@ -883,4 +883,67 @@ it('notes a later resend of a taken-over invoice again with trigger=invoice.paid
         ->and($order->get_status())->toBe('on-hold')
         ->and(array_slice($order->get_notes(), count($notesBefore)))
         ->toBe([['type' => 'note', 'fn' => 'Vorgio confirmed invoice 2026-0042 was sent.']]);
+});
+
+it('stores the invoice number as transaction id on invoice.paid, also once the status counts as paid', function (string $statusBefore) {
+    $order = vorgio_test_make_order(370);
+    $order->update_status($statusBefore);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    (new WebhookController())->handle(vorgio_test_webhook_request(vorgio_test_event_payload('invoice.paid', 370, 'inv_370', '2026-0370')));
+
+    expect($order->get_transaction_id())->toBe('2026-0370')
+        ->and($order->get_status())->toBe($statusBefore === 'on-hold' ? 'processing' : $statusBefore)
+        ->and(vorgio_test_last_saved_meta($order))->not->toBe([]);
+})->with(['on-hold', 'processing', 'completed']);
+
+it('keeps a transaction id the order already has on invoice.paid', function () {
+    $order = vorgio_test_make_order(371);
+    $order->set_transaction_id('manual-371');
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET, 'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_PAID]);
+
+    (new WebhookController())->handle(vorgio_test_webhook_request(vorgio_test_event_payload('invoice.paid', 371, 'inv_371', '2026-0371')));
+
+    expect($order->get_transaction_id())->toBe('manual-371')
+        ->and($order->get_status())->toBe('processing');
+});
+
+it('treats an unknown fulfilment trigger like the default invoice.sent', function (string $trigger) {
+    $order = vorgio_test_make_order(372);
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => $trigger,
+        'order_status_after_trigger' => 'completed',
+    ]);
+
+    (new WebhookController())->handle(vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 372, 'inv_372', '2026-0372')));
+
+    expect($order->get_status())->toBe('completed')
+        ->and($order->get_notes())->toBe([['type' => 'status', 'fn' => 'Vorgio confirmed invoice 2026-0372 was sent.']]);
+})->with(['invoice_sent', '', 'paid']);
+
+it('leaves an order whose invoice total differs on-hold on invoice.sent and says why', function () {
+    $order = vorgio_test_make_order(373);
+    $order->update_meta_data(CheckoutHandler::META_TOTAL_MISMATCH, '840');
+
+    vorgio_test_set_settings([
+        'webhook_secret' => SECRET,
+        'fulfilment_trigger' => Gateway::TRIGGER_INVOICE_SENT,
+        'order_status_after_trigger' => 'processing',
+    ]);
+
+    (new WebhookController())->handle(vorgio_test_webhook_request(vorgio_test_event_payload('invoice.sent', 373, 'inv_373', '2026-0373')));
+
+    expect($order->get_status())->toBe('on-hold')
+        ->and($order->get_notes())->toBe([[
+            'type' => 'note',
+            'fn' => 'Vorgio confirmed invoice 2026-0373 was sent. The order stays on hold because the invoice total differs from the order total.',
+        ]]);
 });

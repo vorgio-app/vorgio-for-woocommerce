@@ -15,6 +15,12 @@ final class Logger
         self::write('info', $message, $context);
     }
 
+    public static function warning(string $message, array $context = []): void
+    {
+        // Warnings name something the merchant has to settle: always logged.
+        self::write('warning', $message, $context, force: true);
+    }
+
     public static function error(string $message, array $context = []): void
     {
         // Errors are always logged.

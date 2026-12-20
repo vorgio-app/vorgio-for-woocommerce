@@ -7,4 +7,3 @@ if (! defined('WP_UNINSTALL_PLUGIN')) {
 }
 
 delete_option('woocommerce_vorgio_settings');
-delete_option('vorgio_wc_db_version');

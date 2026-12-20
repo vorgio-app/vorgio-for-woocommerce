@@ -47,6 +47,24 @@ class Gateway extends WC_Payment_Gateway
         add_action('woocommerce_update_options_payment_gateways_'.$this->id, [$this, 'process_admin_options']);
     }
 
+    /**
+     * The checkout title until the merchant saves one; also what the block
+     * checkout shows while the stored settings carry none.
+     */
+    public static function defaultTitle(): string
+    {
+        return __('Pay by invoice', 'vorgio-for-woocommerce');
+    }
+
+    /**
+     * The checkout description until the merchant saves one; also what the
+     * block checkout shows while the stored settings carry none.
+     */
+    public static function defaultDescription(): string
+    {
+        return __('You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice.', 'vorgio-for-woocommerce');
+    }
+
     public function init_form_fields(): void
     {
         $this->form_fields = [
@@ -60,14 +78,14 @@ class Gateway extends WC_Payment_Gateway
                 'title' => __('Title', 'vorgio-for-woocommerce'),
                 'type' => 'text',
                 'description' => __('Shown to the customer at checkout.', 'vorgio-for-woocommerce'),
-                'default' => __('Pay by invoice', 'vorgio-for-woocommerce'),
+                'default' => self::defaultTitle(),
                 'desc_tip' => true,
             ],
             'description' => [
                 'title' => __('Description', 'vorgio-for-woocommerce'),
                 'type' => 'textarea',
                 'description' => __('Shown to the customer at checkout, under the title.', 'vorgio-for-woocommerce'),
-                'default' => __('You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice.', 'vorgio-for-woocommerce'),
+                'default' => self::defaultDescription(),
                 'desc_tip' => true,
             ],
             'api_token' => [

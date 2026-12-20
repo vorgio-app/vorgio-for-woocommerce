@@ -30,6 +30,10 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 - A Vorgio order now stays unpaid and on-hold after checkout. Earlier versions let WooCommerce mark it paid ("Payment complete") at once, which moved it to processing before the invoice was sent or paid.
 - Checkouts are accepted by the Vorgio API again. Each invoice position now carries the id, date and description the API requires, and its amount is the line total, so a line with quantity 2 is invoiced twice. A retried checkout sends the same positions, so it never creates a second invoice.
 - A webhook delivered twice changes the order only once (no second note or status change).
+- An invoice whose total differs from the order total (Vorgio drops the VAT for a Kleinunternehmer team) no longer lets the order move on. The order stays on-hold, also after `invoice.sent`, with a private order note naming both totals.
+- The block checkout shows the default title and description while the gateway settings were never saved with texts, instead of an empty label.
+- `invoice.paid` stores the invoice number as the order's transaction ID.
+- A fulfilment trigger other than "On invoice paid" behaves like the default "On invoice sent".
 - An `invoice.sent` or `invoice.paid` webhook changes an order only when it names the invoice stored on that order. One for another invoice, such as one a lost checkout attempt created, adds an order note and changes nothing else; one that arrives while the order's checkout still waits for its answer is delivered again by Vorgio a minute later. If the clean-up cancels an invoice while a retry of the order takes it over, an order note asks to check the order.
 - The release build no longer renames WordPress's `get_bloginfo()` and Action Scheduler's functions, so `{site_name}` in the email templates is filled in again.
 - A stored base URL of `https://app.vorgio.example` from an earlier version is treated as empty and falls back to `https://vorgio.app`.

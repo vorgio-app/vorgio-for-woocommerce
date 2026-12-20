@@ -58,14 +58,26 @@ it('sends the title, description and supported features to the browser, and noth
         ->and(json_encode($data, JSON_THROW_ON_ERROR))->not->toContain('sentinel-');
 });
 
-it('sends empty texts when the title and description are missing or not text', function (array $settings) {
+it('sends the default title and description while the settings were never saved with texts', function () {
+    $data = vorgio_test_blocks_type(['enabled' => 'yes', 'api_token' => 'act_secret'])->get_payment_method_data();
+
+    expect($data)->toBe([
+        'title' => 'Pay by invoice',
+        'description' => 'You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice.',
+        'supports' => ['products'],
+    ])
+        ->and($data['title'])->toBe((new Gateway())->form_fields['title']['default'])
+        ->and($data['description'])->toBe((new Gateway())->form_fields['description']['default']);
+});
+
+it('sends empty texts when the title and description were saved empty or are not text', function (array $settings) {
     expect(vorgio_test_blocks_type($settings)->get_payment_method_data())->toBe([
         'title' => '',
         'description' => '',
         'supports' => ['products'],
     ]);
 })->with([
-    'missing' => [['api_token' => 'act_secret']],
+    'saved empty' => [['title' => '', 'description' => '']],
     'arrays' => [['title' => ['act_secret'], 'description' => ['whsec_secret']]],
 ]);
 

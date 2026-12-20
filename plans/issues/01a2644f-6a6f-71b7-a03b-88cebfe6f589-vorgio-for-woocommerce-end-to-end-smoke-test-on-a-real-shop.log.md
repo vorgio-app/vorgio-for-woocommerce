@@ -546,3 +546,156 @@ Divergence: none — predicted: empty inputs with the placeholder, empty submit 
 ## Step 3 — approved (2026-12-20)
 
 snagio: ticked
+commit: 89f51a0
+
+## Triage (2026-12-20)
+
+Run before Step 4 (the tag), on the maintainer's choice "fix first, then tag" (2026-12-20): the fix step is inserted as Step 3b, so Step 4 tags only after it is approved.
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | bug · `src/Checkout/CheckoutHandler.php` — 🔴 scenarios 1, 7, 8: on a Kleinunternehmer (`vat_exempt`) team Vorgio drops the VAT; invoices 39.98 € / 19.99 € / 10.00 € for orders of 47.58 € / 23.79 € / 10.70 €; the plugin checks only its own payload total, never the returned invoice | Step 2 — implemented, Step 3 — implemented | fix | default: after the checkout compare the returned invoice's `amount_total` (and `vat_exempt`) with the order total; on a difference beyond rounding the invoice stands (it is already sent), the order stays `on-hold`, gets a private note with both totals and the hint (Kleinunternehmer team: WooCommerce taxes off and **Fallback tax rate** 0 %), and `Logger::warning`; README + `readme.txt` gain a "Kleinunternehmer" note · M |
+| 2 | bug · `src/Blocks/PaymentMethodType.php:100` — 🔴 scenarios 2, 8: `textSetting()` reads the raw option without the form-field default; block checkout shows an empty label and description until the settings are saved once | Step 2 — implemented, Step 3 — reviewed | fix | fall back to `Gateway`'s form-field default, with a test · S |
+| 3 | bug · `src/Webhook/WebhookController.php:377–381` — `invoice.paid` never stores the transaction id: `update_status('processing')` runs first, so `is_paid()` is true and `payment_complete()` is skipped; the `WC_Order` stub hides it | Step 2 — implemented (corrected in review) | fix | set the transaction id independently of `is_paid()`; make the stub's `is_paid()` follow the status, with a test · S |
+| 4 | design · `src/Webhook/WebhookController.php:342` — an unknown `fulfilment_trigger` value silently behaves like "invoice paid" | Step 3 — implemented | fix | default: only `invoice.paid` means "on paid"; anything else falls back to the default `invoice.sent`, with a test · S |
+| 5 | debt · `uninstall.php:10` — deletes `vorgio_wc_db_version`, which no code writes | Step 3 — implemented | fix | drop the line (and the option from the plan's Step 3 Verify wording) · S |
+| 6 | infra · `tests/` — automated e2e suite for the nine smoke scenarios (Playwright against the Docker shop) | Plan cut scope | file | size: its own tooling and CI design, more than one step · L |
+
+Already done / elsewhere: Step 3's two rows are duplicates of #1 and #2; orphan clean-up untested on vorgio.app and the missing "View in Vorgio" link (production sends no invoice `url` yet) both come with the vorgio.app deploy filed as `01a2930c-8354-7007-a7b2-46061bb98d8c`; the test-mode storno mail is vorgio-app's, filed as `01a29330-42ae-7295-83bc-99fa4bfed188`; 6b double submit not fixed — WooCommerce core behaviour (two orders, one invoice each is correct).
+Planning signal: the plan put the tag inside the issue's last step, before the triage — a smoke test's fixes had no slot before the release; a release issue needs its fix window ahead of the tag step.
+
+## Decision (2026-12-20)
+
+- **Triage answer: fix everything.** The maintainer overruled `file` for #6: the automated e2e suite for the nine smoke scenarios is built in this issue too. Fixes #1–#5 become Step 3b, the e2e suite Step 3c, both before Step 4 (the tag).
+
+## Step 3b — started (2026-12-20)
+
+base_sha: 89f51a09c15ec3a3332afe5c8661a25777ff7bd3
+mode: fresh
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.log.md
+dirty: plans/issues/01a2644f-6a6f-71b7-a03b-88cebfe6f589-vorgio-for-woocommerce-end-to-end-smoke-test-on-a-real-shop.md
+
+## Step 3b — implemented (2026-12-20)
+
+base_sha: 89f51a09c15ec3a3332afe5c8661a25777ff7bd3
+
+### Changed
+- `src/Checkout/CheckoutHandler.php` — #1: after a successful checkout, `returnedTotalMismatch()` compares the returned invoice's `amount_total` (integer cents, `InvoiceResource`) with the order total, with `totalMismatch()`'s tolerance (1 cent per position). On a difference: new meta `META_TOTAL_MISMATCH` (`_vorgio_total_mismatch` = invoice cents) is set **before** a takeover applies the sending; the order stays `on-hold`, gets a private note with both totals and the Kleinunternehmer hint (setting label via the existing `Fallback tax rate (%)` string), and `Logger::warning` logs ids/cents/`vat_exempt`. The invoice is never cancelled or changed, `handle()` still returns true (the placed order never fails). A matching answer deletes the meta. New `orderTotalCents()` shared with `totalMismatch()`.
+- `src/Support/Logger.php` — new `warning()`, always logged (like `error()`), since it names something the merchant has to settle.
+- `src/Webhook/WebhookController.php` — #1: `applyInvoiceSent()` leaves an order with `META_TOTAL_MISMATCH` on hold and appends "The order stays on hold because the invoice total differs from the order total." to the sent note (also for the takeover path). #4: only `Gateway::TRIGGER_INVOICE_PAID` means "on paid"; any other value, unknown or empty, moves the order like `invoice.sent`. #3: `onInvoicePaid()` sets the invoice number as transaction id before the status change when the order has none (an existing id is kept); `payment_complete()` fallback unchanged; an order already `processing`/`completed` still only gets the note.
+- `src/Gateway.php` — `defaultTitle()` / `defaultDescription()` hold the two default texts, used by the form fields and the block type (one literal each).
+- `src/Blocks/PaymentMethodType.php` — #2: `get_payment_method_data()` falls back to those defaults when the stored settings have no `title` / `description` (same as `WC_Settings_API::get_option()` for the classic checkout); a text saved empty stays empty, a non-scalar gives `''`.
+- `uninstall.php` — #5: no longer deletes `vorgio_wc_db_version`.
+- `tests/Stubs/wc-classes.php` — `WC_OrderStub::is_paid()` follows the status (`processing`/`completed`) like WooCommerce; `get/set_transaction_id()`; `payment_complete()` acts only from `on-hold`/`pending`/`failed`/`cancelled` and stores the transaction id only then (as WooCommerce).
+- `tests/Unit/CheckoutHandlerTest.php` — 3 new tests (lower `amount_total` + `vat_exempt` → note, on-hold, meta saved, warning log with ids/cents only; matching / 1-cent total → nothing, stale meta cleared; takeover with a different total stays on-hold). Fixture of the first test fixed to the untaxed order's real total (`amount_total` 1000 instead of 1190). Two `is_paid() false` assertions on `completed`/`processing` orders became `get_date_paid()` null (their intent: the plugin never marked the order paid).
+- `tests/Unit/WebhookControllerTest.php` — 4 new tests (transaction id on `invoice.paid` from on-hold/processing/completed; existing id kept; unknown trigger `invoice_sent` / `''` / `paid` moves on `invoice.sent`; mismatch order stays on-hold on `invoice.sent`). Same `is_paid()` → `get_date_paid()` change in two existing tests.
+- `tests/Unit/BlocksPaymentMethodTypeTest.php` — missing texts → defaults (equal to the form-field defaults); saved empty / arrays → `''`.
+- `tests/Unit/UninstallTest.php` — new: uninstall deletes the gateway settings and leaves `vorgio_wc_db_version` alone.
+- `README.md` ("Tax rates: one rate per order"), `readme.txt` (FAQ "Which tax rates…" + 1.0.0 changelog), `CHANGELOG.md` (1.0.0 Fixed, kept in step with readme.txt) — Kleinunternehmer note and the four fixes.
+- `languages/*` — two new strings, German (formal "Sie") via `bin/i18n.sh`.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- design · S · `src/Webhook/WebhookController.php` `onInvoicePaid()` — an order with `META_TOTAL_MISMATCH` still moves to the configured status on `invoice.paid` (seen live: order 15 → processing). The plan holds only `invoice.sent` back; whether a paid lower invoice should move the order is the maintainer's call — decision
+- debt · S · plan Step 3 Goal/Verify still name `vorgio_wc_db_version` (Triage row 5 says to drop it there too); left as is because it is the record of what Step 3 verified — unrelated
+- infra · S · new notes seen live only in English (shop came up `en_US` after the reset); German strings checked by `bin/i18n.sh --check` only — not needed for this step
+
+### Verification
+```
+vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php tests/Unit/BlocksPaymentMethodTypeTest.php tests/Unit/UninstallTest.php tests/Unit/GatewayTest.php tests/Unit/TranslatorsCommentTest.php → Tests: 164 passed (637 assertions)
+same files with src/ + uninstall.php stashed → Tests: 13 failed, 123 passed (every new test fails without the fix)
+composer lint → "files":[]
+bin/i18n.sh --check → ==> languages/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match.
+composer stan → [OK] No errors
+```
+composer build → ==> Built …/dist/vorgio-for-woocommerce-1.0.0.zip · tree 750b9de4dbf42ce1a730aeafd4fbe32391cef789
+bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up && bin/wp-env.sh gateway → "Plugin: installed from the ZIP"; settings keys `enabled,api_base_url,api_token,webhook_secret` (no title/description/trigger), token and secret equal to `.env` by sha256, base URL https://vorgio.app; tunnel answers 400 (unsigned POST) · tree 750b9de4dbf42ce1a730aeafd4fbe32391cef789
+
+Re-run against vorgio.app test mode (team `vat_exempt`), HPOS on, en_US, browser tier 2 (throwaway headless Playwright scripts from `../vorgio-app/node_modules/playwright`; Playwright MCP clicks do not reach the checkout, see Step 2), webhooks through the maintainer's tunnel. No customer data recorded.
+
+| # | run | order | invoice | expected | seen | result |
+|---|---|---|---|---|---|---|
+| 1 | classic checkout, logged-in customer, 2× VORGIO-TEST-1 (19 %) | 15 | TEST-2026-12-15 | on-hold with the total note; `invoice.sent` does not move it | 13:52:46 on-hold + note "The Vorgio invoice total is 39.98 EUR, but the order total is 47.58 EUR. … Kleinunternehmer team: … "Fallback tax rate (%)" to 0."; `_vorgio_total_mismatch`=3998; 13:52:49 "Vorgio confirmed invoice TEST-2026-12-15 was sent. The order stays on hold because …", still on-hold | pass |
+| 2 | block checkout, guest, 1× VORGIO-TEST-1 | 16 | TEST-2026-12-16 | default label + description; on-hold with note | label "Pay by invoice", description "You will receive an invoice by email after placing the order. …" (settings carry no title/description); on-hold, note 19.99 vs 23.79 EUR, `invoice.sent` → stays on-hold | pass |
+| 3 | API `mark-paid` for order 15's invoice | 15 | TEST-2026-12-15 | transaction id = invoice number | 13:53:49 "Vorgio marked invoice TEST-2026-12-15 as paid. Order status changed from On hold to Processing."; `txn=TEST-2026-12-15` | pass |
+| 3' | matching total (taxes off, `tax_rate` 0), block guest | 17 | TEST-2026-12-17 | no note; `invoice.sent` → processing; paid on processing order keeps status, stores txn | no total note, meta empty; 13:54:46 → Processing; `mark-paid` → note only, still processing, `txn=TEST-2026-12-17` | pass |
+
+Shop left at the fixtures: taxes back on, `tax_rate` key removed again (keys `enabled,api_base_url,api_token,webhook_secret`), trigger default; orders 15 processing, 16 on-hold (mismatch), 17 processing.
+tree: 750b9de4dbf42ce1a730aeafd4fbe32391cef789
+UI walkthrough (block checkout): deferred to the review's full pass
+
+### Self-critique
+- Considered refusing the order on a returned mismatch (fail it): rejected, the plan says the invoice stands and a placed order must never fail; the invoice is already sent when the answer arrives.
+- The hold marker lives in order meta and is never cleared by the merchant's own status change; it only matters for `invoice.sent`, which normally arrives once, so a merchant who settles by hand and moves the order is not overridden later. A resend of the invoice would add one more "stays on hold" note and still not move the order.
+- `applyInvoiceSent()` joins the sent note and the hold sentence as two translated sentences; no placeholder crosses them, so word order holds in German.
+- Stub change: `is_paid()` now follows the status, which turned four "never marked paid" assertions into `get_date_paid()` null — same intent, matches WooCommerce. `payment_complete()` in the stub does not move the status to processing (no test relies on it).
+- Least sure: carry-forward 1 (should `invoice.paid` also hold a mismatch order?), and whether "Kleinunternehmer team" (German term in the English note) reads well to non-German merchants; it follows the triage wording.
+
+### Pressure-test questions for the reviewer
+1. #1 never cancels or changes an issued invoice, never returns false / fails a placed order, and the note and log carry amounts and ids only (no name, address, email).
+2. Takeover path: the meta is set before `applyTakeover()` → `applyTakenOverInvoiceSent()`, so a replayed invoice with a different total does not move the order with trigger `invoice.sent` (test "holds a taken-over order …").
+3. #3 does not move an order already `processing`/`completed` and keeps a transaction id the order already has; a repeated `invoice.paid` is still caught by the handled-event list.
+4. #2: a title the merchant saved as empty stays empty (no default forced), matching the classic checkout.
+
+#### UI walkthrough — order edit screen (short pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| order header "Payment via …" | transaction id of the paid invoice | — (read-only view) | open + reload: "Payment via Pay by invoice (TEST-2026-12-15). Paid on December 20, 2026 at 1:53 pm." | /wp-admin/admin.php?page=wc-orders&action=edit&id=15 | ✓ |
+| order notes, order 16 | total note + held `invoice.sent` | — | open + reload: status `wc-on-hold`; notes "The Vorgio invoice total is 19.99 EUR, but the order total is 23.79 EUR. …" and "…was sent. The order stays on hold because …" | …&id=16 | ✓ |
+| "Vorgio invoice" panel | invoice number | — | "Number: TEST-2026-12-15" / "TEST-2026-12-16" (no "View in Vorgio" link: production sends no `url` yet, known) | …&id=15, …&id=16 | ✓ |
+
+Console: `log: JQMIGRATE: Migrate is installed, version 3.6.0` (×6), `error: Error: <text> attribute x: Expected length, "NaN".` and `… attribute y …` (×2 each, from the wp-admin dashboard SVG after login, before the order screens)
+Divergence: the order header shows "Paid on …" for order 15 — WooCommerce sets the paid date itself on the move to processing; predicted only the transaction id.
+
+#### UI walkthrough — classic checkout (short pass)
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| "Pay by invoice" radio (settings without title/description) | default title + description | — (no free text of the plugin) | label "Pay by invoice", box "You will receive an invoice by email after placing the order. …"; only method listed | /classic-checkout/ | ✓ |
+| "Place order" | order + invoice, thank-you page | — | order 15 on-hold with total note, then the thank-you page | /checkout/order-received/15/ | ✓ |
+
+Console: [] (empty)
+Divergence: none in behaviour; predicted the classic label already worked before the fix (it reads `get_option()` with defaults) — confirmed, the fix was block-only.
+
+## Step 3b — reviewed (2026-12-20)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none (the implementer's three carry forwards stand as logged; nothing new)
+
+### Checked
+Goal #1–#5 against the diff (`CheckoutHandler.php:219` mismatch meta set before the takeover, note + `Logger::warning` at `:361`, `WebhookController.php:345` hold on `invoice.sent`, `:383` txn id before the status change, trigger check `=== TRIGGER_INVOICE_PAID`, `PaymentMethodType.php:108` `get_setting($key, $default)`, `uninstall.php` line dropped) · Verify, tree MATCH, fast ones re-run: `vendor/bin/pest tests/Unit/CheckoutHandlerTest.php tests/Unit/WebhookControllerTest.php tests/Unit/BlocksPaymentMethodTypeTest.php tests/Unit/UninstallTest.php tests/Unit/GatewayTest.php tests/Unit/TranslatorsCommentTest.php` → 164 passed (637 assertions); `composer lint` → `"files":[]`; `bin/i18n.sh --check` → languages/ is current (0 untranslated, 0 fuzzy); slow ones (logged, tree match): `composer build` → built 1.0.0 ZIP, shop reset/up from the ZIP, scenario re-runs 1, 2, 3, 3' pass · `composer stan` → [OK] No errors (no baseline/ignore change in the diff) · conventions: Non-negotiables (amounts in cents, invoice never cancelled, note/log carry ids/cents/currency only, strings via `__()` with the text domain, German formal "Sie" in both .po), Framework correctness, Tests & hygiene (stub extended, not mocked around; API-shaped responses), Static analysis, UI / template rules · self-critique claims verified (stub `is_paid()`/`payment_complete()` now match WooCommerce; two sentences joined without a crossing placeholder) · pressure-test answers below · walkthrough: full pass on the block checkout below.
+
+### Answers to the pressure-test questions
+1. Confirmed. After a mismatch `handle()` still runs to `return true` (no branch returns false after the invoice id check); the test "keeps the invoice, holds the order…" asserts `$issued` true and `$history` count 1, so no cancel request goes out. The note holds two amounts, the currency and a setting label; the warning context is `order_id`, `invoice_id`, two cent values, `vat_exempt` — test pins the exact JSON. Live: order 19 note "The Vorgio invoice total is 19.99 EUR, but the order total is 23.79 EUR. …", no customer data.
+2. Confirmed in code order: `update_meta_data(META_TOTAL_MISMATCH)` at `CheckoutHandler.php:219–224` runs before `applyTakeover()` → `applyTakenOverInvoiceSent()` → `applyInvoiceSent()`, which reads the meta first. Test "holds a taken-over order whose returned total differs…" passes (on-hold, note with the hold sentence).
+3. Confirmed. `onInvoicePaid()` only adds the note for `processing`/`completed` (unchanged branch), sets the transaction id only when `get_transaction_id()` is empty (test "keeps a transaction id the order already has"), and a repeated delivery stops at the handled-event check (`WebhookController.php:177`/`:483`) before any handler runs. Test with `processing`/`completed` asserts the status stays.
+4. Confirmed. `AbstractPaymentMethodType::get_setting()` returns `$default` only when the key is unset, so a saved `''` stays `''`; dataset "saved empty" pins it; a non-scalar gives `''` ("arrays").
+
+#### UI walkthrough — block checkout (full pass)
+Browser tier 2: throwaway headless Playwright script (`../vorgio-app/node_modules/playwright`), deleted after the run; Playwright MCP clicks do not reach the checkout (Step 2 of this issue). Probes on `/checkout/`: visibilityState `visible` + rAF `fired`; resize 1111 read back; pointerdown counter on a heading 0 → 1. Shop: the ZIP of tree 750b9de4dbf42ce1a730aeafd4fbe32391cef789, settings keys `api_base_url, api_token, enabled, webhook_secret` (no title/description), en_US, vorgio.app test mode (team `vat_exempt`). Inventory: email, country, first/last name, address 1/2, postcode, city, state, phone, payment radio "Pay by invoice" (only method), "Add a note to your order" + textarea, "Place Order"; exits: header "Cart" link, mini-cart "View cart", site title link, "Place Order". No "Return to cart" link is rendered in this theme.
+
+| control | label promises | nonce | observed after | resulting URL | verdict |
+|---|---|---|---|---|---|
+| payment radio label + description | the gateway's title and description | — (no free text of the plugin) | label "Pay by invoice", description "You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice.", radio checked; `vorgio_data` keys `title, description, supports` only | /checkout/ | ✓ |
+| header "Cart" link (leaves with unsaved input) | navigation; no promise to discard | WT-1de4e (street + order note) | back on /checkout/: address `"WT-1de4e Street 1"` kept, note checkbox checked, textarea `"note WT-1de4e"` | /cart/ | ✓ (WooCommerce keeps the draft in the session) |
+| "View cart", site title | navigation | — | inventory only, same Store API session as "Cart" | to-verify | — |
+| "Place Order" | order placed with the method and the note | WT-bb8d6 (order note) | Store API 200 `order_id` 19, status `on-hold`, `customer_note` "note WT-bb8d6"; order 19 `payment_method_title` "Pay by invoice", invoice TEST-2026-12-18, `_vorgio_total_mismatch`=1999, note "The Vorgio invoice total is 19.99 EUR, but the order total is 23.79 EUR. …", 14:02:14 "Vorgio confirmed invoice TEST-2026-12-18 was sent. The order stays on hold because …", still on-hold | /checkout/order-received/19/?key=… | ✓ |
+
+Console: `log: JQMIGRATE: Migrate is installed, version 3.6.0` (×3), `info: [WooCommerce] Dependency detection enabled. Warnings will be shown for scripts that access wc.* globals without proper dependencies.` (×2), `warning: [WooCommerce] An inline or unknown script accessed wc.wcBlocksData without proper dependency declaration. This script should declare "wc-blocks-data-store" as a dependency.` (not the plugin's script: it never touches `wcBlocksData`, and it declares `wc-settings`; a `wc.wcSettings` warning in the probe run came from the probe's own `evaluate`)
+Divergence: predicted the stored `payment_method_title` might be empty like the old block label, since the settings carry no title — it is "Pay by invoice" (WooCommerce takes it from `Gateway::get_title()`, which reads the form default). Also the first Place Order run timed out waiting for the redirect without creating an order (no order 18 exists; the click landed before the Store API debounce settled); a 2.5 s wait before the click fixed it — tooling, not the plugin.
+
+## Step 3b — approved (2026-12-20)
+
+snagio: ticked

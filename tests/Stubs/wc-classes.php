@@ -17,9 +17,17 @@ class WC_OrderStub
     /** @var array<string, string> */
     private array $meta = [];
 
+    /** `wc_get_is_paid_statuses()`. */
+    private const PAID_STATUSES = ['processing', 'completed'];
+
+    /** `woocommerce_valid_order_statuses_for_payment_complete`, unfiltered. */
+    private const PAYMENT_COMPLETE_STATUSES = ['on-hold', 'pending', 'failed', 'cancelled'];
+
     private string $status = 'pending';
 
     private ?\DateTimeImmutable $datePaid = null;
+
+    private string $transactionId = '';
 
     /** @var array<int, array{type: string, fn: string|null}> */
     private array $notes = [];
@@ -321,9 +329,13 @@ class WC_OrderStub
         return $this->savedMeta;
     }
 
+    /**
+     * Like WC_Order::is_paid(): true in the paid statuses (`processing`,
+     * `completed`), whatever set them, and after payment_complete().
+     */
     public function is_paid(): bool
     {
-        return $this->paid;
+        return $this->paid || in_array($this->status, self::PAID_STATUSES, true);
     }
 
     /**
@@ -334,8 +346,31 @@ class WC_OrderStub
         return $this->datePaid;
     }
 
+    public function get_transaction_id(): string
+    {
+        return $this->transactionId;
+    }
+
+    public function set_transaction_id(string $transactionId): void
+    {
+        $this->transactionId = $transactionId;
+    }
+
+    /**
+     * Like WC_Order::payment_complete(): acts only on an order in one of the
+     * statuses WooCommerce completes a payment from, and stores the
+     * transaction id only then. The status move to `processing` is left out;
+     * no test relies on it.
+     */
     public function payment_complete(string $transactionId = ''): bool
     {
+        if (! in_array($this->status, self::PAYMENT_COMPLETE_STATUSES, true)) {
+            return false;
+        }
+
+        if ($transactionId !== '') {
+            $this->transactionId = $transactionId;
+        }
         $this->paid = true;
         $this->datePaid = new \DateTimeImmutable();
 

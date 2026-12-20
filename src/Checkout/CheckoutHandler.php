@@ -23,7 +23,9 @@ use WC_Order;
  * failure moves it to `failed` with a note. An order one Vorgio invoice
  * cannot represent (a currency other than EUR, items on different tax rates,
  * or an invoice total that would differ from the order total) is refused the
- * same way, before anything is stored or sent.
+ * same way, before anything is stored or sent. An invoice Vorgio returns
+ * with a different total than the order's is kept, with a note, and the
+ * order stays `on-hold`.
  *
  * It must not run earlier (e.g. on `woocommerce_checkout_order_processed`):
  * an order that is no longer `pending` when WooCommerce asks
@@ -54,6 +56,14 @@ final class CheckoutHandler
      * asks Vorgio to deliver again ({@see \Vorgio\WooCommerce\Webhook\WebhookController}).
      */
     public const META_CHECKOUT_STARTED_AT = '_vorgio_checkout_started_at';
+
+    /**
+     * The invoice total in cents when the invoice Vorgio returned differs from
+     * the order total (e.g. a Kleinunternehmer team, whose invoices carry no
+     * VAT); absent otherwise. While it is set, `invoice.sent` leaves the order
+     * `on-hold` ({@see WebhookController}).
+     */
+    public const META_TOTAL_MISMATCH = '_vorgio_total_mismatch';
 
     /** Problem type of a known `Idempotency-Key` sent with a different body. */
     private const PROBLEM_IDEMPOTENCY_CONFLICT = 'https://vorgio.app/problems/idempotency-key-conflict';
@@ -205,6 +215,14 @@ final class CheckoutHandler
         $order->delete_meta_data(self::META_CHECKOUT_PAYLOAD);
         $order->delete_meta_data(self::META_CHECKOUT_STARTED_AT);
 
+        // Set before the takeover below applies the invoice's sending.
+        $returnedTotalCents = $this->returnedTotalMismatch($order, $invoice, $payload);
+        if ($returnedTotalCents === null) {
+            $order->delete_meta_data(self::META_TOTAL_MISMATCH);
+        } else {
+            $order->update_meta_data(self::META_TOTAL_MISMATCH, (string) $returnedTotalCents);
+        }
+
         $note = $invoiceNumber !== ''
             ? sprintf(
                 /* translators: %s: Vorgio invoice number */
@@ -214,6 +232,9 @@ final class CheckoutHandler
             : __('Vorgio invoice issued and queued for delivery.', 'vorgio-for-woocommerce');
 
         $order->update_status('on-hold', $note);
+        if ($returnedTotalCents !== null) {
+            $this->noteReturnedTotalMismatch($order, $invoiceId, $returnedTotalCents, $invoice['vat_exempt'] ?? null);
+        }
         if ($replayed) {
             $this->applyTakeover($order, $invoiceId, $invoiceNumber);
         }
@@ -279,7 +300,7 @@ final class CheckoutHandler
         );
 
         $invoiceCents = OrderTaxRate::invoiceTotalCents($amountsCents, $taxRate);
-        $orderCents = (int) round((float) $order->get_total() * 100);
+        $orderCents = self::orderTotalCents($order);
         $difference = abs($invoiceCents - $orderCents);
 
         if ($difference === 0) {
@@ -304,6 +325,65 @@ final class CheckoutHandler
             number_format($orderCents / 100, 2, '.', ''),
             (string) $order->get_currency(),
         );
+    }
+
+    /**
+     * The total in cents of the invoice Vorgio returned, when it differs from
+     * the order total by more than rounding (the tolerance of
+     * {@see self::totalMismatch()}: one cent per position); null when it
+     * matches or the answer carries no integer `amount_total`. The app
+     * computes the total itself and may differ from what the payload implies,
+     * e.g. for a Kleinunternehmer team, whose invoices drop the VAT.
+     *
+     * @param  array<string, mixed>  $invoice  The returned invoice
+     * @param  array<string, mixed>  $payload  The payload sent
+     */
+    private function returnedTotalMismatch(WC_Order $order, array $invoice, array $payload): ?int
+    {
+        $invoiceCents = $invoice['amount_total'] ?? null;
+        if (! is_int($invoiceCents)) {
+            return null;
+        }
+
+        $sent = is_array($payload['invoice'] ?? null) ? $payload['invoice'] : [];
+        $positions = is_array($sent['positions'] ?? null) ? count($sent['positions']) : 0;
+        $orderCents = self::orderTotalCents($order);
+
+        return abs($invoiceCents - $orderCents) <= $positions ? null : $invoiceCents;
+    }
+
+    /**
+     * Tells the merchant that the issued invoice's total differs from the
+     * order total. The invoice stands (it is already on its way to the
+     * customer) and the order stays `on-hold`; the merchant settles the
+     * difference. The note is private and carries amounts only.
+     */
+    private function noteReturnedTotalMismatch(WC_Order $order, string $invoiceId, int $invoiceCents, mixed $vatExempt): void
+    {
+        $orderCents = self::orderTotalCents($order);
+        $currency = (string) $order->get_currency();
+
+        $order->add_order_note(sprintf(
+            /* translators: 1: invoice total, 2: order total, 3: currency code, 4: the label of the gateway setting "Fallback tax rate (%)" */
+            __('The Vorgio invoice total is %1$s %3$s, but the order total is %2$s %3$s. The invoice was issued and sent as it is; the order stays on hold until you settle the difference. Kleinunternehmer team: switch WooCommerce taxes off and set "%4$s" to 0.', 'vorgio-for-woocommerce'),
+            number_format($invoiceCents / 100, 2, '.', ''),
+            number_format($orderCents / 100, 2, '.', ''),
+            $currency,
+            __('Fallback tax rate (%)', 'vorgio-for-woocommerce'),
+        ));
+
+        Logger::warning('Invoice total returned by Vorgio differs from the order total.', [
+            'order_id' => (int) $order->get_id(),
+            'invoice_id' => $invoiceId,
+            'invoice_total_cents' => $invoiceCents,
+            'order_total_cents' => $orderCents,
+            'vat_exempt' => is_bool($vatExempt) ? $vatExempt : null,
+        ]);
+    }
+
+    private static function orderTotalCents(WC_Order $order): int
+    {
+        return (int) round((float) $order->get_total() * 100);
     }
 
     /**

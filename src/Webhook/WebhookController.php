@@ -330,20 +330,28 @@ final class WebhookController
     }
 
     /**
-     * What a sent invoice does to its order: with the fulfilment trigger
-     * `invoice.sent`, the order moves to the configured status with `$note`;
-     * with any other trigger it only gets `$note`. Never marks the order
-     * paid. The caller saves the order.
+     * What a sent invoice does to its order: the order moves to the
+     * configured status with `$note`, unless the fulfilment trigger is
+     * `invoice.paid` — any other value, an unknown one included, counts as
+     * the default `invoice.sent`. An order whose invoice total differs from
+     * the order total ({@see CheckoutHandler::META_TOTAL_MISMATCH}) is not
+     * moved either: it gets `$note` and the reason it stays on hold. Never
+     * marks the order paid. The caller saves the order.
      *
      * @param  array<string, mixed>  $settings
      */
     private static function applyInvoiceSent(WC_Order $order, string $note, array $settings): void
     {
-        $trigger = (string) ($settings['fulfilment_trigger'] ?? Gateway::TRIGGER_INVOICE_SENT);
-        if ($trigger === Gateway::TRIGGER_INVOICE_SENT) {
-            $order->update_status(self::statusAfterTrigger($settings), $note);
-        } else {
+        if ((string) $order->get_meta(CheckoutHandler::META_TOTAL_MISMATCH) !== '') {
+            $order->add_order_note($note.' '.__('The order stays on hold because the invoice total differs from the order total.', 'vorgio-for-woocommerce'));
+
+            return;
+        }
+
+        if (($settings['fulfilment_trigger'] ?? null) === Gateway::TRIGGER_INVOICE_PAID) {
             $order->add_order_note($note);
+        } else {
+            $order->update_status(self::statusAfterTrigger($settings), $note);
         }
     }
 
@@ -369,6 +377,12 @@ final class WebhookController
             )
             : __('Vorgio marked the invoice as paid.', 'vorgio-for-woocommerce');
 
+        // Before the status change: once the order is `processing`, it counts
+        // as paid, and payment_complete() would neither run nor store the id.
+        if ($invoiceNumber !== '' && (string) $order->get_transaction_id() === '') {
+            $order->set_transaction_id($invoiceNumber);
+        }
+
         $current = $order->get_status();
         if (in_array($current, ['processing', 'completed'], true)) {
             // Already past the trigger — record the note, leave status alone.
@@ -378,7 +392,7 @@ final class WebhookController
         }
 
         if (! $order->is_paid()) {
-            $order->payment_complete((string) ($this->invoiceData($event)['number'] ?? ''));
+            $order->payment_complete($invoiceNumber);
         }
 
         $order->save();

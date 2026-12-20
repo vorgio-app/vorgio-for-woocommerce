@@ -85,6 +85,29 @@ The plugin has only ever run against the stubs in `tests/Stubs`; it has never be
 | "Save changes" | persists all fields | to verify |
 | Plugins screen "Deactivate" / "Delete" | settings removed on delete only | to verify (scenario 9) |
 
+### Step 3b — Fix the smoke-test findings: returned invoice total, block label, paid transaction id, unknown trigger, dead uninstall option — ✅ done
+
+- **Goal:** the five `fix` rows of the Triage (2026-12-20), each pinned by a test:
+  - **#1 returned total (🔴 scenarios 1, 7, 8):** after a successful checkout, `CheckoutHandler` compares the returned invoice's `amount_total` with the order total (same rounding tolerance as `totalMismatch()`). On a difference the invoice stands (it is already sent), the order stays `on-hold` (not moved on by `invoice.sent` either — note it), gets a private order note naming both totals and the hint "Kleinunternehmer team: switch WooCommerce taxes off and set **Fallback tax rate (%)** to 0", and `Logger::warning` records it. `README.md` ("Tax rates: one rate per order") and `readme.txt` gain a short Kleinunternehmer note. Test: a stubbed response with a lower `amount_total` / `vat_exempt: true` gives the note and keeps the order `on-hold`; a matching total changes nothing.
+  - **#2 block label (🔴 scenarios 2, 8):** `src/Blocks/PaymentMethodType.php` `textSetting()` falls back to `Gateway`'s form-field default when the stored option has no `title` / `description`. Test: settings with only `enabled` and `api_token` give the default title and description.
+  - **#3 transaction id:** `WebhookController` on `invoice.paid` stores the invoice number as transaction id even when the status change made `is_paid()` true (`set_transaction_id()` or `payment_complete()` before the status change). The `WC_Order` stub's `is_paid()` follows the status. Test: after `invoice.paid` the order's transaction id is the invoice number.
+  - **#4 unknown trigger:** `applyInvoiceSent()` treats only `Gateway::TRIGGER_INVOICE_PAID` as "on paid"; any other value behaves like the default `invoice.sent`. Test: `fulfilment_trigger = 'invoice_sent'` moves the order on `invoice.sent`.
+  - **#5 dead option:** `uninstall.php` no longer deletes `vorgio_wc_db_version`.
+- **Files:** `src/Checkout/CheckoutHandler.php`, `src/Blocks/PaymentMethodType.php`, `src/Webhook/WebhookController.php`, `uninstall.php`, `tests/Unit/*` + `tests/Stubs/*`, `README.md`, `readme.txt`, `languages/*` (new strings, `bin/i18n.sh`).
+- **Verify:** the affected Pest files, `composer stan`, `composer lint`, `bin/i18n.sh --check`; then `composer build`, ZIP into the shop (`bin/wp-env.sh reset && VORGIO_WC_PLUGIN_ZIP=dist/vorgio-for-woocommerce-1.0.0.zip bin/wp-env.sh up && bin/wp-env.sh gateway`) and re-run scenario 1 and 2 against vorgio.app test mode: order 1 `on-hold` with the total note, block checkout shows the default label, `invoice.paid` leaves a transaction id.
+- **Review hardest:** #1 never cancels or changes an issued invoice and never fails a placed order; the note holds no customer data; #3 does not move an order that is already `processing`/`completed`.
+- **Risks:** the vorgio.app team is `vat_exempt`, so every smoke order now takes the #1 path — good for the check, but scenario 3's status moves must still be shown on a matching total (taxes off + fallback 0 in the shop for that run).
+- **Walkthrough:** full (block checkout), short (order edit screen, note and transaction id), short (classic checkout)
+
+### Step 3c — Automated e2e suite for the nine smoke scenarios — ⬜ todo
+
+- **Goal:** the Triage's #6, overruled to `fix` by the maintainer: a Playwright suite under `tests/e2e/` that drives the Docker shop (`bin/wp-env.sh`, ZIP mode) through the nine scenarios of the README's "Smoke test before a release" checklist, against a **stubbed Vorgio API** by default (a small local HTTP stub answering `POST /api/v1/checkouts`, the cancel and invoice endpoints, and sending signed webhooks with `VORGIO_WC_WEBHOOK_SECRET`), and optionally against vorgio.app test mode (`E2E_TARGET=vorgio`, needs the tunnel; never in CI). One `composer`/`npm` script runs it; README documents it next to the checklist.
+- **Files:** `tests/e2e/*` (specs, stub server, helpers), `package.json` + lock (Playwright as dev dependency), `playwright.config.*`, `bin/wp-env.sh` (only if a hook for the stub's base URL is needed), `README.md`, `.github/workflows/ci.yml` (an e2e job against the stub, Docker on the runner).
+- **Verify:** the suite against the stub passes locally (each of the nine scenarios one spec); `composer stan`; the CI job runs green on a pushed branch or is left out with the reason logged if the runner cannot run the Docker shop.
+- **Review hardest:** the stub's webhook signature matches what `WebhookController` verifies (no bypass for tests); no secrets in the repo or CI logs; the specs assert the scenario's real outcome (order status, note, invoice count), not only that a page loaded.
+- **Risks:** Docker-in-CI time and flakiness — keep it to one job, retry 0, and a clear skip if Docker is missing; the stub must not drift from the real API (take the shapes from `vorgio-php`'s fixtures or the API reference).
+- **Walkthrough:** none
+
 ### Step 4 — Tag v1.0.0 on the go-ahead and prove the release ZIP on a clean shop — ⬜ todo
 
 - **Goal:** Version checks pass in all three places, the CHANGELOG / readme date names the tag day, `bin/i18n.sh --check` passes, `main` is pushed and CI green. Then, only after the maintainer's explicit go-ahead (`AskUserQuestion`), `git tag v1.0.0 && git push origin v1.0.0`; the release workflow attaches the ZIP; the ZIP downloaded from the release installs and activates on a reset shop.

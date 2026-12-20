@@ -28,8 +28,8 @@ it('stores the invoice from the data envelope and moves the order to on-hold', f
                     'number' => '2026-0042',
                     'is_draft' => false,
                     'amount_net' => 1000,
-                    'tax_amount' => 190,
-                    'amount_total' => 1190,
+                    'tax_amount' => 0,
+                    'amount_total' => 1000,
                     'is_recurring_template' => false,
                     'metadata' => ['wc_order_id' => 500, 'source' => 'vorgio-for-woocommerce'],
                 ],
@@ -762,7 +762,7 @@ it('moves a takeover on to the configured status when the fulfilment trigger is 
     $order = vorgio_test_take_over(560);
 
     expect($order->get_status())->toBe('completed')
-        ->and($order->is_paid())->toBeFalse()
+        ->and($order->get_date_paid())->toBeNull()
         ->and(array_slice(vorgio_test_note_texts($order), -3))->toBe([
             'Vorgio invoice 2026-0042 issued and queued for delivery.',
             VORGIO_TEST_REPLAY_NOTE,
@@ -1058,4 +1058,73 @@ it('accepts the EUR code in any letter case', function () {
     expect((new CheckoutHandler())->handle($order))->toBeTrue()
         ->and($order->get_status())->toBe('on-hold')
         ->and($history)->toHaveCount(1);
+});
+
+const VORGIO_TEST_RETURNED_TOTAL_NOTE = 'The Vorgio invoice total is 8.40 EUR, but the order total is 10.00 EUR. '
+    .'The invoice was issued and sent as it is; the order stays on hold until you settle the difference. '
+    .'Kleinunternehmer team: switch WooCommerce taxes off and set "Fallback tax rate (%)" to 0.';
+
+it('keeps the invoice, holds the order and notes both totals when Vorgio returns a different total', function () {
+    vorgio_test_trigger_settings(Gateway::TRIGGER_INVOICE_SENT);
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created(['amount_total' => 840, 'vat_exempt' => true])]);
+    $order = vorgio_test_checkout_order(590);
+
+    $issued = (new CheckoutHandler())->handle($order);
+
+    $warnings = array_values(array_filter(
+        $GLOBALS['vorgio_wc_test_logs'],
+        static fn (array $log): bool => $log['level'] === 'warning',
+    ));
+
+    expect($issued)->toBeTrue()
+        ->and($history)->toHaveCount(1)
+        ->and($order->get_status())->toBe('on-hold')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b')
+        ->and($order->get_notes())->toBe([
+            ['type' => 'status', 'fn' => 'Vorgio invoice 2026-0042 issued and queued for delivery.'],
+            ['type' => 'note', 'fn' => VORGIO_TEST_RETURNED_TOTAL_NOTE],
+        ])
+        ->and(vorgio_test_last_saved_meta($order)[CheckoutHandler::META_TOTAL_MISMATCH] ?? null)->toBe('840')
+        // Logged although debug logging is off; ids and cents only.
+        ->and($warnings)->toBe([[
+            'level' => 'warning',
+            'message' => 'Invoice total returned by Vorgio differs from the order total. '
+                .'{"order_id":590,"invoice_id":"0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b","invoice_total_cents":840,"order_total_cents":1000,"vat_exempt":true}',
+        ]]);
+});
+
+it('changes nothing when the returned total matches the order total within rounding', function (int $amountTotal) {
+    vorgio_test_mock_sdk([vorgio_test_checkout_created(['amount_total' => $amountTotal, 'vat_exempt' => false])]);
+    $order = vorgio_test_checkout_order(591);
+    // Left over from nothing real; a matching answer clears it.
+    $order->update_meta_data(CheckoutHandler::META_TOTAL_MISMATCH, '1');
+
+    expect((new CheckoutHandler())->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and(vorgio_test_note_texts($order))->toBe(['Vorgio invoice 2026-0042 issued and queued for delivery.'])
+        ->and($order->get_meta(CheckoutHandler::META_TOTAL_MISMATCH))->toBe('')
+        ->and(array_column($GLOBALS['vorgio_wc_test_logs'], 'level'))->not->toContain('warning');
+})->with([
+    'equal' => [1000],
+    'one cent for the one position' => [1001],
+]);
+
+it('holds a taken-over order whose returned total differs instead of moving it on with trigger invoice.sent', function () {
+    vorgio_test_trigger_settings(Gateway::TRIGGER_INVOICE_SENT);
+    vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created(['amount_total' => 840])->withHeader('Idempotency-Replay', 'true'),
+    ]);
+    $order = vorgio_test_checkout_order(592);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $order->set_billing_address_1('Side Street 2');
+
+    expect($handler->handle($order))->toBeTrue()
+        ->and($order->get_status())->toBe('on-hold')
+        ->and(array_slice(vorgio_test_note_texts($order), -2))->toBe([
+            VORGIO_TEST_REPLAY_NOTE,
+            VORGIO_TEST_TAKEOVER_SENT_NOTE.' The order stays on hold because the invoice total differs from the order total.',
+        ]);
 });

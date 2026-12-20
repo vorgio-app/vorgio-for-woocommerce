@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: Vorgio\n"
 "Last-Translator: Vorgio\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-20T11:56:24+00:00\n"
+"PO-Revision-Date: 2026-12-20T13:48:12+00:00\n"
 "POT-Creation-Date: 2026-12-17T11:06:38+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
@@ -63,65 +63,76 @@ msgstr "In Vorgio ansehen →"
 msgid "No invoice has been issued for this order yet."
 msgstr "Für diese Bestellung wurde noch keine Rechnung ausgestellt."
 
-#: src/Checkout/CheckoutHandler.php:87
+#: src/Checkout/CheckoutHandler.php:97
 msgid "Vorgio API token is not configured."
 msgstr "Der Vorgio-API-Token ist nicht eingerichtet."
 
 #. translators: 1: the order's currency code, 2: the one currency Vorgio invoices in (EUR)
-#: src/Checkout/CheckoutHandler.php:98
+#: src/Checkout/CheckoutHandler.php:108
 #, php-format
 msgid "The order is in %1$s, but Vorgio issues invoices in %2$s only. No invoice was issued."
 msgstr "Die Bestellung lautet auf %1$s, Vorgio stellt Rechnungen aber nur in %2$s aus. Es wurde keine Rechnung ausgestellt."
 
-#: src/Checkout/CheckoutHandler.php:108
+#: src/Checkout/CheckoutHandler.php:118
 msgid "The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued."
 msgstr "Die Bestellung enthält Artikel mit unterschiedlichen Steuersätzen, eine Vorgio-Rechnung hat aber einen Steuersatz für die ganze Bestellung. Es wurde keine Rechnung ausgestellt."
 
-#: src/Checkout/CheckoutHandler.php:188
+#: src/Checkout/CheckoutHandler.php:198
 msgid "Vorgio response did not include an invoice ID."
 msgstr "Die Antwort von Vorgio enthielt keine Rechnungs-ID."
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/CheckoutHandler.php:211
+#: src/Checkout/CheckoutHandler.php:229
 #, php-format
 msgid "Vorgio invoice %s issued and queued for delivery."
 msgstr "Vorgio-Rechnung %s ausgestellt und zum Versand vorgemerkt."
 
-#: src/Checkout/CheckoutHandler.php:214
+#: src/Checkout/CheckoutHandler.php:232
 msgid "Vorgio invoice issued and queued for delivery."
 msgstr "Vorgio-Rechnung ausgestellt und zum Versand vorgemerkt."
 
 #. translators: %s: Vorgio invoice number, or its id when it has none
-#: src/Checkout/CheckoutHandler.php:245
+#: src/Checkout/CheckoutHandler.php:266
 #, php-format
 msgid "This order took over the Vorgio invoice of an earlier checkout attempt. The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it. If an earlier note called invoice %s not this order's invoice, that note is outdated: the order holds it now."
 msgstr "Diese Bestellung hat die Vorgio-Rechnung eines früheren Bezahlversuchs übernommen. Die Rechnung enthält die Angaben dieses Versuchs; spätere Änderungen, etwa eine neue Rechnungsadresse, stehen nicht darauf. Falls eine frühere Notiz die Rechnung %s als nicht zu dieser Bestellung gehörig bezeichnet hat, ist diese Notiz überholt: Die Rechnung gehört jetzt zu dieser Bestellung."
 
 #. translators: %s: Vorgio invoice number, or its id when it has none
-#: src/Checkout/CheckoutHandler.php:254
+#: src/Checkout/CheckoutHandler.php:275
 #, php-format
 msgid "Vorgio invoice %s was sent with an earlier checkout attempt."
 msgstr "Vorgio-Rechnung %s wurde bei einem früheren Bezahlversuch versendet."
 
 #. translators: 1: invoice total, 2: order total, 3: currency code
-#: src/Checkout/CheckoutHandler.php:302
+#: src/Checkout/CheckoutHandler.php:323
 #, php-format
 msgid "The Vorgio invoice total would be %1$s %3$s, but the order total is %2$s %3$s. No invoice was issued."
 msgstr "Der Rechnungsbetrag bei Vorgio wäre %1$s %3$s, die Bestellsumme beträgt aber %2$s %3$s. Es wurde keine Rechnung ausgestellt."
 
+#. translators: 1: invoice total, 2: order total, 3: currency code, 4: the label of the gateway setting "Fallback tax rate (%)"
+#: src/Checkout/CheckoutHandler.php:368
+#, php-format
+msgid "The Vorgio invoice total is %1$s %3$s, but the order total is %2$s %3$s. The invoice was issued and sent as it is; the order stays on hold until you settle the difference. Kleinunternehmer team: switch WooCommerce taxes off and set \"%4$s\" to 0."
+msgstr "Der Rechnungsbetrag bei Vorgio beträgt %1$s %3$s, die Bestellsumme aber %2$s %3$s. Die Rechnung wurde so ausgestellt und versendet; die Bestellung bleibt in Wartestellung, bis Sie die Differenz geklärt haben. Kleinunternehmer-Team: Schalten Sie die Steuern in WooCommerce aus und setzen Sie „%4$s“ auf 0."
+
+#: src/Checkout/CheckoutHandler.php:372
+#: src/Gateway.php:165
+msgid "Fallback tax rate (%)"
+msgstr "Ersatz-Steuersatz (%)"
+
 #. translators: %d: seconds until the Vorgio API accepts requests again
-#: src/Checkout/CheckoutHandler.php:435
+#: src/Checkout/CheckoutHandler.php:515
 #, php-format
 msgid "Vorgio rate limit exceeded. Retry after %d seconds."
 msgstr "Das Anfragelimit von Vorgio ist überschritten. Ein neuer Versuch ist in %d Sekunden möglich."
 
 #. translators: %s: why the checkout failed, e.g. the API's error message
-#: src/Checkout/CheckoutHandler.php:449
+#: src/Checkout/CheckoutHandler.php:529
 #, php-format
 msgid "Vorgio checkout failed: %s"
 msgstr "Bezahlvorgang mit Vorgio fehlgeschlagen: %s"
 
-#: src/Checkout/CheckoutHandler.php:471
+#: src/Checkout/CheckoutHandler.php:551
 msgid "Validation failed: "
 msgstr "Validierung fehlgeschlagen: "
 
@@ -196,7 +207,7 @@ msgid "Customer"
 msgstr "Kunde"
 
 #: src/Checkout/PayloadBuilder.php:75
-#: src/Gateway.php:158
+#: src/Gateway.php:176
 msgid "Your invoice for order {order_number}"
 msgstr "Ihre Rechnung zur Bestellung {order_number}"
 
@@ -208,151 +219,147 @@ msgstr "Kauf auf Rechnung (Vorgio)"
 msgid "Issue a Vorgio invoice on checkout and email it to the customer. The order is held until Vorgio confirms the invoice was sent (and optionally paid)."
 msgstr "Stellt beim Bezahlen eine Vorgio-Rechnung aus und sendet sie per E-Mail an den Kunden. Die Bestellung bleibt zurückgestellt, bis Vorgio bestätigt, dass die Rechnung versendet (und auf Wunsch: bezahlt) wurde."
 
-#: src/Gateway.php:54
-msgid "Enable / Disable"
-msgstr "Aktivieren / Deaktivieren"
-
 #: src/Gateway.php:56
-msgid "Enable Pay by invoice (Vorgio)"
-msgstr "Kauf auf Rechnung (Vorgio) aktivieren"
-
-#: src/Gateway.php:60
-msgid "Title"
-msgstr "Titel"
-
-#: src/Gateway.php:62
-msgid "Shown to the customer at checkout."
-msgstr "Wird dem Kunden an der Kasse angezeigt."
-
-#: src/Gateway.php:63
 msgid "Pay by invoice"
 msgstr "Kauf auf Rechnung"
 
-#: src/Gateway.php:67
-msgid "Description"
-msgstr "Beschreibung"
-
-#: src/Gateway.php:69
-msgid "Shown to the customer at checkout, under the title."
-msgstr "Wird dem Kunden an der Kasse unter dem Titel angezeigt."
-
-#: src/Gateway.php:70
+#: src/Gateway.php:65
 msgid "You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice."
 msgstr "Sie erhalten nach Ihrer Bestellung eine Rechnung per E-Mail. Bitte überweisen Sie den Betrag innerhalb der auf der Rechnung genannten Frist."
 
+#: src/Gateway.php:72
+msgid "Enable / Disable"
+msgstr "Aktivieren / Deaktivieren"
+
 #: src/Gateway.php:74
+msgid "Enable Pay by invoice (Vorgio)"
+msgstr "Kauf auf Rechnung (Vorgio) aktivieren"
+
+#: src/Gateway.php:78
+msgid "Title"
+msgstr "Titel"
+
+#: src/Gateway.php:80
+msgid "Shown to the customer at checkout."
+msgstr "Wird dem Kunden an der Kasse angezeigt."
+
+#: src/Gateway.php:85
+msgid "Description"
+msgstr "Beschreibung"
+
+#: src/Gateway.php:87
+msgid "Shown to the customer at checkout, under the title."
+msgstr "Wird dem Kunden an der Kasse unter dem Titel angezeigt."
+
+#: src/Gateway.php:92
 msgid "Vorgio API token"
 msgstr "Vorgio-API-Token"
 
-#: src/Gateway.php:76
+#: src/Gateway.php:94
 msgid "Create a token in Vorgio with the Payment-provider integration preset (act_…)."
 msgstr "Erstellen Sie in Vorgio einen Token mit der Integrationsvorlage für Zahlungsanbieter (act_…)."
 
-#: src/Gateway.php:83
+#: src/Gateway.php:101
 msgid "Vorgio base URL"
 msgstr "Vorgio-Basis-URL"
 
-#: src/Gateway.php:85
+#: src/Gateway.php:103
 msgid "Change only for testing against another Vorgio instance."
 msgstr "Nur ändern, wenn Sie gegen eine andere Vorgio-Instanz testen."
 
-#: src/Gateway.php:90
+#: src/Gateway.php:108
 msgid "Webhook secret"
 msgstr "Webhook-Secret"
 
-#: src/Gateway.php:92
+#: src/Gateway.php:110
 msgid "The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later."
 msgstr "Das Signing-Secret, das beim Anlegen des Webhooks in Vorgio einmal angezeigt wurde. Bewahren Sie es sorgfältig auf – es lässt sich später nicht erneut abrufen."
 
-#: src/Gateway.php:99
+#: src/Gateway.php:117
 msgid "Fulfilment trigger"
 msgstr "Auslöser für den Versand"
 
-#: src/Gateway.php:101
+#: src/Gateway.php:119
 msgid "When to mark the order as ready to ship."
 msgstr "Wann die Bestellung als versandbereit gilt."
 
-#: src/Gateway.php:105
+#: src/Gateway.php:123
 msgid "On invoice sent (trust pay-by-invoice)"
 msgstr "Bei Rechnungsversand (Kauf auf Rechnung vertrauen)"
 
-#: src/Gateway.php:106
+#: src/Gateway.php:124
 msgid "On invoice paid (wait for payment)"
 msgstr "Bei Zahlungseingang (auf die Zahlung warten)"
 
-#: src/Gateway.php:110
+#: src/Gateway.php:128
 msgid "Status after trigger"
 msgstr "Status nach dem Auslöser"
 
-#: src/Gateway.php:112
+#: src/Gateway.php:130
 msgid "WooCommerce order status to set when the trigger fires."
 msgstr "WooCommerce-Bestellstatus, der gesetzt wird, sobald der Auslöser eintritt."
 
-#: src/Gateway.php:116
+#: src/Gateway.php:134
 msgid "Processing"
 msgstr "In Bearbeitung"
 
-#: src/Gateway.php:117
+#: src/Gateway.php:135
 msgid "Completed"
 msgstr "Abgeschlossen"
 
-#: src/Gateway.php:121
+#: src/Gateway.php:139
 msgid "Default invoice language"
 msgstr "Standardsprache der Rechnung"
 
-#: src/Gateway.php:123
+#: src/Gateway.php:141
 msgid "Used when WooCommerce does not provide a customer locale."
 msgstr "Wird verwendet, wenn WooCommerce keine Sprache des Kunden liefert."
 
-#: src/Gateway.php:127
+#: src/Gateway.php:145
 msgid "German"
 msgstr "Deutsch"
 
-#: src/Gateway.php:128
+#: src/Gateway.php:146
 msgid "English"
 msgstr "Englisch"
 
-#: src/Gateway.php:132
+#: src/Gateway.php:150
 msgid "Sender name override"
 msgstr "Abweichender Absendername"
 
-#: src/Gateway.php:134
+#: src/Gateway.php:152
 msgid "Optional. Overrides the default sender name on the customer-facing email."
 msgstr "Optional. Ersetzt den Standard-Absendernamen in der E-Mail an den Kunden."
 
-#: src/Gateway.php:139
+#: src/Gateway.php:157
 msgid "Payment terms (days)"
 msgstr "Zahlungsziel (Tage)"
 
-#: src/Gateway.php:141
+#: src/Gateway.php:159
 msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
 msgstr "Tage, die der Kunde zum Bezahlen der Rechnung hat. Wird als due_offset_days an die Vorgio-Rechnung übergeben."
 
-#: src/Gateway.php:147
-msgid "Fallback tax rate (%)"
-msgstr "Ersatz-Steuersatz (%)"
-
-#: src/Gateway.php:149
+#: src/Gateway.php:167
 msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
 msgstr "Gilt nur, solange die Steuern in WooCommerce ausgeschaltet sind: Preise werden dann als Bruttopreise zu diesem Steuersatz gelesen. Ein leerer oder ungültiger Wert bedeutet 19 %. Bei eingeschalteten Steuern übernimmt jede Rechnung den Steuersatz ihrer Bestellung."
 
-#: src/Gateway.php:155
+#: src/Gateway.php:173
 msgid "Email subject"
 msgstr "E-Mail-Betreff"
 
-#: src/Gateway.php:157
+#: src/Gateway.php:175
 msgid "Available placeholders: {order_number}, {site_name}."
 msgstr "Verfügbare Platzhalter: {order_number}, {site_name}."
 
-#: src/Gateway.php:162
+#: src/Gateway.php:180
 msgid "Email body"
 msgstr "E-Mail-Text"
 
-#: src/Gateway.php:164
+#: src/Gateway.php:182
 msgid "Available placeholders: {order_number}, {site_name}, {customer_name}."
 msgstr "Verfügbare Platzhalter: {order_number}, {site_name}, {customer_name}."
 
-#: src/Gateway.php:165
+#: src/Gateway.php:183
 msgid ""
 "Hello {customer_name},\n"
 "\n"
@@ -368,19 +375,19 @@ msgstr ""
 "Mit freundlichen Grüßen\n"
 "{site_name}"
 
-#: src/Gateway.php:170
+#: src/Gateway.php:188
 msgid "Debug logging"
 msgstr "Debug-Protokoll"
 
-#: src/Gateway.php:172
+#: src/Gateway.php:190
 msgid "Log API requests + webhook deliveries to the WooCommerce log."
 msgstr "API-Anfragen und Webhook-Zustellungen im WooCommerce-Protokoll aufzeichnen."
 
-#: src/Gateway.php:193
+#: src/Gateway.php:211
 msgid "Stored — leave empty to keep"
 msgstr "Gespeichert — leer lassen, um es beizubehalten"
 
-#: src/Gateway.php:244
+#: src/Gateway.php:262
 msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
 msgstr "Wir konnten Ihre Rechnung nicht ausstellen. Bitte versuchen Sie es erneut oder kontaktieren Sie uns, wenn das Problem weiterhin besteht."
 
@@ -408,30 +415,34 @@ msgstr "Vorgio hat den Versand der Rechnung %s bestätigt."
 msgid "Vorgio confirmed the invoice was sent."
 msgstr "Vorgio hat den Versand der Rechnung bestätigt."
 
+#: src/Webhook/WebhookController.php:346
+msgid "The order stays on hold because the invoice total differs from the order total."
+msgstr "Die Bestellung bleibt in Wartestellung, weil der Rechnungsbetrag von der Bestellsumme abweicht."
+
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:367
+#: src/Webhook/WebhookController.php:375
 #, php-format
 msgid "Vorgio marked invoice %s as paid."
 msgstr "Vorgio hat die Rechnung %s als bezahlt markiert."
 
-#: src/Webhook/WebhookController.php:370
+#: src/Webhook/WebhookController.php:378
 msgid "Vorgio marked the invoice as paid."
 msgstr "Vorgio hat die Rechnung als bezahlt markiert."
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:400
+#: src/Webhook/WebhookController.php:414
 #, php-format
 msgid "Vorgio invoice %s was cancelled."
 msgstr "Vorgio-Rechnung %s wurde storniert."
 
 #. translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, e.g. 2027-01-15
-#: src/Webhook/WebhookController.php:427
+#: src/Webhook/WebhookController.php:441
 #, php-format
 msgid "Vorgio sent a payment reminder for invoice %1$s, payable by %2$s."
 msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %1$s gesendet, zahlbar bis %2$s."
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:433
+#: src/Webhook/WebhookController.php:447
 #, php-format
 msgid "Vorgio sent a payment reminder for invoice %s."
 msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %s gesendet."

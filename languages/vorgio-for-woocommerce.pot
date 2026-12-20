@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-20T11:56:24+00:00\n"
+"POT-Creation-Date: 2026-12-20T13:48:12+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -63,65 +63,76 @@ msgstr ""
 msgid "No invoice has been issued for this order yet."
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:87
+#: src/Checkout/CheckoutHandler.php:97
 msgid "Vorgio API token is not configured."
 msgstr ""
 
 #. translators: 1: the order's currency code, 2: the one currency Vorgio invoices in (EUR)
-#: src/Checkout/CheckoutHandler.php:98
+#: src/Checkout/CheckoutHandler.php:108
 #, php-format
 msgid "The order is in %1$s, but Vorgio issues invoices in %2$s only. No invoice was issued."
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:108
+#: src/Checkout/CheckoutHandler.php:118
 msgid "The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued."
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:188
+#: src/Checkout/CheckoutHandler.php:198
 msgid "Vorgio response did not include an invoice ID."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/CheckoutHandler.php:211
+#: src/Checkout/CheckoutHandler.php:229
 #, php-format
 msgid "Vorgio invoice %s issued and queued for delivery."
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:214
+#: src/Checkout/CheckoutHandler.php:232
 msgid "Vorgio invoice issued and queued for delivery."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number, or its id when it has none
-#: src/Checkout/CheckoutHandler.php:245
+#: src/Checkout/CheckoutHandler.php:266
 #, php-format
 msgid "This order took over the Vorgio invoice of an earlier checkout attempt. The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it. If an earlier note called invoice %s not this order's invoice, that note is outdated: the order holds it now."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number, or its id when it has none
-#: src/Checkout/CheckoutHandler.php:254
+#: src/Checkout/CheckoutHandler.php:275
 #, php-format
 msgid "Vorgio invoice %s was sent with an earlier checkout attempt."
 msgstr ""
 
 #. translators: 1: invoice total, 2: order total, 3: currency code
-#: src/Checkout/CheckoutHandler.php:302
+#: src/Checkout/CheckoutHandler.php:323
 #, php-format
 msgid "The Vorgio invoice total would be %1$s %3$s, but the order total is %2$s %3$s. No invoice was issued."
 msgstr ""
 
+#. translators: 1: invoice total, 2: order total, 3: currency code, 4: the label of the gateway setting "Fallback tax rate (%)"
+#: src/Checkout/CheckoutHandler.php:368
+#, php-format
+msgid "The Vorgio invoice total is %1$s %3$s, but the order total is %2$s %3$s. The invoice was issued and sent as it is; the order stays on hold until you settle the difference. Kleinunternehmer team: switch WooCommerce taxes off and set \"%4$s\" to 0."
+msgstr ""
+
+#: src/Checkout/CheckoutHandler.php:372
+#: src/Gateway.php:165
+msgid "Fallback tax rate (%)"
+msgstr ""
+
 #. translators: %d: seconds until the Vorgio API accepts requests again
-#: src/Checkout/CheckoutHandler.php:435
+#: src/Checkout/CheckoutHandler.php:515
 #, php-format
 msgid "Vorgio rate limit exceeded. Retry after %d seconds."
 msgstr ""
 
 #. translators: %s: why the checkout failed, e.g. the API's error message
-#: src/Checkout/CheckoutHandler.php:449
+#: src/Checkout/CheckoutHandler.php:529
 #, php-format
 msgid "Vorgio checkout failed: %s"
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:471
+#: src/Checkout/CheckoutHandler.php:551
 msgid "Validation failed: "
 msgstr ""
 
@@ -196,7 +207,7 @@ msgid "Customer"
 msgstr ""
 
 #: src/Checkout/PayloadBuilder.php:75
-#: src/Gateway.php:158
+#: src/Gateway.php:176
 msgid "Your invoice for order {order_number}"
 msgstr ""
 
@@ -208,151 +219,147 @@ msgstr ""
 msgid "Issue a Vorgio invoice on checkout and email it to the customer. The order is held until Vorgio confirms the invoice was sent (and optionally paid)."
 msgstr ""
 
-#: src/Gateway.php:54
-msgid "Enable / Disable"
-msgstr ""
-
 #: src/Gateway.php:56
-msgid "Enable Pay by invoice (Vorgio)"
-msgstr ""
-
-#: src/Gateway.php:60
-msgid "Title"
-msgstr ""
-
-#: src/Gateway.php:62
-msgid "Shown to the customer at checkout."
-msgstr ""
-
-#: src/Gateway.php:63
 msgid "Pay by invoice"
 msgstr ""
 
-#: src/Gateway.php:67
-msgid "Description"
-msgstr ""
-
-#: src/Gateway.php:69
-msgid "Shown to the customer at checkout, under the title."
-msgstr ""
-
-#: src/Gateway.php:70
+#: src/Gateway.php:65
 msgid "You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice."
 msgstr ""
 
+#: src/Gateway.php:72
+msgid "Enable / Disable"
+msgstr ""
+
 #: src/Gateway.php:74
-msgid "Vorgio API token"
+msgid "Enable Pay by invoice (Vorgio)"
 msgstr ""
 
-#: src/Gateway.php:76
-msgid "Create a token in Vorgio with the Payment-provider integration preset (act_…)."
+#: src/Gateway.php:78
+msgid "Title"
 msgstr ""
 
-#: src/Gateway.php:83
-msgid "Vorgio base URL"
+#: src/Gateway.php:80
+msgid "Shown to the customer at checkout."
 msgstr ""
 
 #: src/Gateway.php:85
-msgid "Change only for testing against another Vorgio instance."
+msgid "Description"
 msgstr ""
 
-#: src/Gateway.php:90
-msgid "Webhook secret"
+#: src/Gateway.php:87
+msgid "Shown to the customer at checkout, under the title."
 msgstr ""
 
 #: src/Gateway.php:92
-msgid "The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later."
+msgid "Vorgio API token"
 msgstr ""
 
-#: src/Gateway.php:99
-msgid "Fulfilment trigger"
+#: src/Gateway.php:94
+msgid "Create a token in Vorgio with the Payment-provider integration preset (act_…)."
 msgstr ""
 
 #: src/Gateway.php:101
-msgid "When to mark the order as ready to ship."
+msgid "Vorgio base URL"
 msgstr ""
 
-#: src/Gateway.php:105
-msgid "On invoice sent (trust pay-by-invoice)"
+#: src/Gateway.php:103
+msgid "Change only for testing against another Vorgio instance."
 msgstr ""
 
-#: src/Gateway.php:106
-msgid "On invoice paid (wait for payment)"
+#: src/Gateway.php:108
+msgid "Webhook secret"
 msgstr ""
 
 #: src/Gateway.php:110
-msgid "Status after trigger"
-msgstr ""
-
-#: src/Gateway.php:112
-msgid "WooCommerce order status to set when the trigger fires."
-msgstr ""
-
-#: src/Gateway.php:116
-msgid "Processing"
+msgid "The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later."
 msgstr ""
 
 #: src/Gateway.php:117
-msgid "Completed"
+msgid "Fulfilment trigger"
 msgstr ""
 
-#: src/Gateway.php:121
-msgid "Default invoice language"
+#: src/Gateway.php:119
+msgid "When to mark the order as ready to ship."
 msgstr ""
 
 #: src/Gateway.php:123
-msgid "Used when WooCommerce does not provide a customer locale."
+msgid "On invoice sent (trust pay-by-invoice)"
 msgstr ""
 
-#: src/Gateway.php:127
-msgid "German"
+#: src/Gateway.php:124
+msgid "On invoice paid (wait for payment)"
 msgstr ""
 
 #: src/Gateway.php:128
-msgid "English"
+msgid "Status after trigger"
 msgstr ""
 
-#: src/Gateway.php:132
-msgid "Sender name override"
+#: src/Gateway.php:130
+msgid "WooCommerce order status to set when the trigger fires."
 msgstr ""
 
 #: src/Gateway.php:134
-msgid "Optional. Overrides the default sender name on the customer-facing email."
+msgid "Processing"
+msgstr ""
+
+#: src/Gateway.php:135
+msgid "Completed"
 msgstr ""
 
 #: src/Gateway.php:139
-msgid "Payment terms (days)"
+msgid "Default invoice language"
 msgstr ""
 
 #: src/Gateway.php:141
-msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
+msgid "Used when WooCommerce does not provide a customer locale."
 msgstr ""
 
-#: src/Gateway.php:147
-msgid "Fallback tax rate (%)"
+#: src/Gateway.php:145
+msgid "German"
 msgstr ""
 
-#: src/Gateway.php:149
-msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
+#: src/Gateway.php:146
+msgid "English"
 msgstr ""
 
-#: src/Gateway.php:155
-msgid "Email subject"
+#: src/Gateway.php:150
+msgid "Sender name override"
+msgstr ""
+
+#: src/Gateway.php:152
+msgid "Optional. Overrides the default sender name on the customer-facing email."
 msgstr ""
 
 #: src/Gateway.php:157
+msgid "Payment terms (days)"
+msgstr ""
+
+#: src/Gateway.php:159
+msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
+msgstr ""
+
+#: src/Gateway.php:167
+msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
+msgstr ""
+
+#: src/Gateway.php:173
+msgid "Email subject"
+msgstr ""
+
+#: src/Gateway.php:175
 msgid "Available placeholders: {order_number}, {site_name}."
 msgstr ""
 
-#: src/Gateway.php:162
+#: src/Gateway.php:180
 msgid "Email body"
 msgstr ""
 
-#: src/Gateway.php:164
+#: src/Gateway.php:182
 msgid "Available placeholders: {order_number}, {site_name}, {customer_name}."
 msgstr ""
 
-#: src/Gateway.php:165
+#: src/Gateway.php:183
 msgid ""
 "Hello {customer_name},\n"
 "\n"
@@ -362,19 +369,19 @@ msgid ""
 "{site_name}"
 msgstr ""
 
-#: src/Gateway.php:170
+#: src/Gateway.php:188
 msgid "Debug logging"
 msgstr ""
 
-#: src/Gateway.php:172
+#: src/Gateway.php:190
 msgid "Log API requests + webhook deliveries to the WooCommerce log."
 msgstr ""
 
-#: src/Gateway.php:193
+#: src/Gateway.php:211
 msgid "Stored — leave empty to keep"
 msgstr ""
 
-#: src/Gateway.php:244
+#: src/Gateway.php:262
 msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
 msgstr ""
 
@@ -402,30 +409,34 @@ msgstr ""
 msgid "Vorgio confirmed the invoice was sent."
 msgstr ""
 
+#: src/Webhook/WebhookController.php:346
+msgid "The order stays on hold because the invoice total differs from the order total."
+msgstr ""
+
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:367
+#: src/Webhook/WebhookController.php:375
 #, php-format
 msgid "Vorgio marked invoice %s as paid."
 msgstr ""
 
-#: src/Webhook/WebhookController.php:370
+#: src/Webhook/WebhookController.php:378
 msgid "Vorgio marked the invoice as paid."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:400
+#: src/Webhook/WebhookController.php:414
 #, php-format
 msgid "Vorgio invoice %s was cancelled."
 msgstr ""
 
 #. translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, e.g. 2027-01-15
-#: src/Webhook/WebhookController.php:427
+#: src/Webhook/WebhookController.php:441
 #, php-format
 msgid "Vorgio sent a payment reminder for invoice %1$s, payable by %2$s."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:433
+#: src/Webhook/WebhookController.php:447
 #, php-format
 msgid "Vorgio sent a payment reminder for invoice %s."
 msgstr ""

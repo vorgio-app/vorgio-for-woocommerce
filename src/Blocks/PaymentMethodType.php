@@ -83,23 +83,29 @@ final class PaymentMethodType extends AbstractPaymentMethodType
      * settings, which hold the API token and the webhook secret, ever reaches
      * the browser.
      *
+     * Settings never saved on the gateway's page carry no title or
+     * description; the texts then fall back to the form fields' defaults,
+     * as `WC_Settings_API::get_option()` does for the classic checkout.
+     *
      * @return array{title: string, description: string, supports: array<int, string>}
      */
     public function get_payment_method_data(): array
     {
         return [
-            'title' => $this->textSetting('title'),
-            'description' => $this->textSetting('description'),
+            'title' => $this->textSetting('title', Gateway::defaultTitle()),
+            'description' => $this->textSetting('description', Gateway::defaultDescription()),
             'supports' => $this->get_supported_features(),
         ];
     }
 
     /**
-     * A setting as text; empty when it is missing or not a scalar.
+     * A setting as text; `$default` when it is missing, empty when it is not
+     * a scalar. A text the merchant saved empty stays empty, as in the
+     * classic checkout.
      */
-    private function textSetting(string $key): string
+    private function textSetting(string $key, string $default = ''): string
     {
-        $value = $this->get_setting($key);
+        $value = $this->get_setting($key, $default);
 
         return is_scalar($value) ? (string) $value : '';
     }
