@@ -65,7 +65,7 @@ and the submission stay with the maintainer.
 - **Risks:** a pre-upgrade stored payload differs from a new build by the new key → the existing 409 replay path handles it (amounts unchanged); confirm a CheckoutHandler test covers it.
 - **Walkthrough:** none
 
-### Step 2 — Never cancel a paid invoice; note pre-upgrade attempts instead of guessing — ⬜ todo
+### Step 2 — Never cancel a paid invoice; note pre-upgrade attempts instead of guessing — ✅ done
 
 - **Goal:** `orphanedInvoices()` returns paid invoices (`paid_at !== null`) separately; the run cancels none of them and adds one order note per paid invoice (merchant checks it in Vorgio), not remembered as cancelled, and the payload/operation id are cleared only as today. A run for an order whose stored payload lacks `metadata.wc_operation_id` (D4) makes no lookup, adds a "check Vorgio by hand" note and clears the payload. New strings translated in de_DE via `bin/i18n.sh`.
 - **Files:** `src/Checkout/OrphanReconciler.php` — paid skip, legacy-payload branch; `tests/Unit/OrphanReconcilerTest.php` — paid invoice untouched + note; paid next to an open one (open one cancelled); legacy payload → no list call, note; `languages/vorgio-for-woocommerce.pot`, `languages/vorgio-for-woocommerce-de_DE.po` (+ generated `de_DE_formal` pair and `.mo` files).

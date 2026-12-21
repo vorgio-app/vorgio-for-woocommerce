@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: Vorgio\n"
 "Last-Translator: Vorgio\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-20T13:48:12+00:00\n"
+"PO-Revision-Date: 2026-12-21T09:34:34+00:00\n"
 "POT-Creation-Date: 2026-12-17T11:06:38+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
@@ -167,42 +167,52 @@ msgstr "Rabatt"
 msgid "Order %s"
 msgstr "Bestellung %s"
 
+#: src/Checkout/OrphanReconciler.php:122
+msgid "A checkout attempt of this order may have created a Vorgio invoice, but its answer was lost and the order failed. The attempt started before an update of Vorgio for WooCommerce, so its invoice cannot be told apart from invoices of other orders with the same order ID and was not cancelled. Please check in Vorgio whether this order has an open invoice and cancel it by hand."
+msgstr "Ein Bezahlversuch dieser Bestellung hat möglicherweise eine Vorgio-Rechnung erstellt, aber seine Antwort ging verloren, und die Bestellung ist fehlgeschlagen. Der Versuch begann vor einem Update von Vorgio for WooCommerce, daher lässt sich seine Rechnung nicht von Rechnungen anderer Bestellungen mit derselben Bestell-ID unterscheiden und wurde nicht storniert. Bitte prüfen Sie in Vorgio, ob diese Bestellung eine offene Rechnung hat, und stornieren Sie sie von Hand."
+
 #. translators: %s: order number
-#: src/Checkout/OrphanReconciler.php:141
+#: src/Checkout/OrphanReconciler.php:170
 #, php-format
 msgid "WooCommerce order %s failed; invoice created by a checkout attempt whose answer was lost"
 msgstr "WooCommerce-Bestellung %s fehlgeschlagen; Rechnung stammt aus einem Bezahlversuch, dessen Antwort verloren ging"
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:152
+#: src/Checkout/OrphanReconciler.php:181
 #, php-format
 msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answer was lost, and the order failed. The API token may not cancel invoices: please cancel the invoice in Vorgio by hand."
 msgstr "Vorgio-Rechnung %s gehört zu einem Bezahlversuch dieser Bestellung, dessen Antwort verloren ging, und die Bestellung ist fehlgeschlagen. Der API-Token darf keine Rechnungen stornieren: Bitte stornieren Sie die Rechnung von Hand in Vorgio."
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:178
+#: src/Checkout/OrphanReconciler.php:207
 #, php-format
 msgid "Please check this order: Vorgio invoice %s was cancelled by the clean-up of a failed checkout attempt while a retry of this order took it over. The order now refers to a cancelled invoice."
 msgstr "Bitte prüfen Sie diese Bestellung: Vorgio-Rechnung %s wurde beim Aufräumen nach einem fehlgeschlagenen Bezahlversuch storniert, während ein erneuter Versuch dieser Bestellung sie übernommen hat. Die Bestellung verweist jetzt auf eine stornierte Rechnung."
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:190
+#: src/Checkout/OrphanReconciler.php:219
 #, php-format
 msgid "Vorgio invoice %s was cancelled: a checkout attempt of this order created it, but its answer was lost and the order failed."
 msgstr "Vorgio-Rechnung %s wurde storniert: Ein Bezahlversuch dieser Bestellung hat sie erstellt, aber seine Antwort ging verloren, und die Bestellung ist fehlgeschlagen."
 
-#: src/Checkout/OrphanReconciler.php:300
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:296
+#, php-format
+msgid "The customer has paid Vorgio invoice %s, although this order failed: a checkout attempt of this order created the invoice, but its answer was lost. The invoice was not cancelled. Please check it in Vorgio and complete or refund this order by hand."
+msgstr "Der Kunde hat die Vorgio-Rechnung %s bezahlt, obwohl diese Bestellung fehlgeschlagen ist: Ein Bezahlversuch dieser Bestellung hat die Rechnung erstellt, aber seine Antwort ging verloren. Die Rechnung wurde nicht storniert. Bitte prüfen Sie sie in Vorgio und schließen Sie diese Bestellung von Hand ab oder erstatten Sie den Betrag."
+
+#: src/Checkout/OrphanReconciler.php:393
 msgid "Vorgio could not be asked whether a checkout attempt of this failed order created an invoice. Please check in Vorgio and cancel such an invoice by hand."
 msgstr "Vorgio konnte nicht abgefragt werden, ob ein Bezahlversuch dieser fehlgeschlagenen Bestellung eine Rechnung erstellt hat. Bitte prüfen Sie das in Vorgio und stornieren Sie eine solche Rechnung von Hand."
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:303
+#: src/Checkout/OrphanReconciler.php:396
 #, php-format
 msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answer was lost, and the order failed. It could not be cancelled: please cancel it in Vorgio by hand."
 msgstr "Vorgio-Rechnung %s gehört zu einem Bezahlversuch dieser Bestellung, dessen Antwort verloren ging, und die Bestellung ist fehlgeschlagen. Sie konnte nicht storniert werden: Bitte stornieren Sie sie von Hand in Vorgio."
 
 #: src/Checkout/PayloadBuilder.php:48
-#: src/Checkout/PayloadBuilder.php:175
+#: src/Checkout/PayloadBuilder.php:179
 msgid "Customer"
 msgstr "Kunde"
 

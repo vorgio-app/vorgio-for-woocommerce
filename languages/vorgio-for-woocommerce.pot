@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-20T18:29:32+00:00\n"
+"POT-Creation-Date: 2026-12-21T09:34:34+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -167,42 +167,52 @@ msgstr ""
 msgid "Order %s"
 msgstr ""
 
+#: src/Checkout/OrphanReconciler.php:122
+msgid "A checkout attempt of this order may have created a Vorgio invoice, but its answer was lost and the order failed. The attempt started before an update of Vorgio for WooCommerce, so its invoice cannot be told apart from invoices of other orders with the same order ID and was not cancelled. Please check in Vorgio whether this order has an open invoice and cancel it by hand."
+msgstr ""
+
 #. translators: %s: order number
-#: src/Checkout/OrphanReconciler.php:141
+#: src/Checkout/OrphanReconciler.php:170
 #, php-format
 msgid "WooCommerce order %s failed; invoice created by a checkout attempt whose answer was lost"
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:152
+#: src/Checkout/OrphanReconciler.php:181
 #, php-format
 msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answer was lost, and the order failed. The API token may not cancel invoices: please cancel the invoice in Vorgio by hand."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:178
+#: src/Checkout/OrphanReconciler.php:207
 #, php-format
 msgid "Please check this order: Vorgio invoice %s was cancelled by the clean-up of a failed checkout attempt while a retry of this order took it over. The order now refers to a cancelled invoice."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:190
+#: src/Checkout/OrphanReconciler.php:219
 #, php-format
 msgid "Vorgio invoice %s was cancelled: a checkout attempt of this order created it, but its answer was lost and the order failed."
 msgstr ""
 
-#: src/Checkout/OrphanReconciler.php:300
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:296
+#, php-format
+msgid "The customer has paid Vorgio invoice %s, although this order failed: a checkout attempt of this order created the invoice, but its answer was lost. The invoice was not cancelled. Please check it in Vorgio and complete or refund this order by hand."
+msgstr ""
+
+#: src/Checkout/OrphanReconciler.php:393
 msgid "Vorgio could not be asked whether a checkout attempt of this failed order created an invoice. Please check in Vorgio and cancel such an invoice by hand."
 msgstr ""
 
 #. translators: %s: Vorgio invoice number
-#: src/Checkout/OrphanReconciler.php:303
+#: src/Checkout/OrphanReconciler.php:396
 #, php-format
 msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answer was lost, and the order failed. It could not be cancelled: please cancel it in Vorgio by hand."
 msgstr ""
 
 #: src/Checkout/PayloadBuilder.php:48
-#: src/Checkout/PayloadBuilder.php:175
+#: src/Checkout/PayloadBuilder.php:179
 msgid "Customer"
 msgstr ""
 

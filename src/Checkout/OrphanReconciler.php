@@ -27,7 +27,10 @@ use WC_Order;
  * failed. The order id alone is not enough: it is unique only inside one shop
  * database, so another shop of the team or a restored database has invoices
  * under the same id. An invoice without `metadata.wc_operation_id` (created
- * before 1.0.2) is never cancelled.
+ * before 1.0.2) is never cancelled, and neither is a paid one: the customer
+ * paid it, so the merchant gets a note instead. An attempt whose stored
+ * payload predates 1.0.2 cannot be told apart from other orders' invoices at
+ * all: it gets a note and no lookup.
  */
 final class OrphanReconciler
 {
@@ -41,6 +44,13 @@ final class OrphanReconciler
      * second cancel with a 422.
      */
     public const META_CANCELLED_INVOICE_IDS = '_vorgio_cancelled_invoice_ids';
+
+    /**
+     * Ids of the paid invoices of the attempt the merchant got a note about,
+     * comma-separated: a retried run finds them again and must not repeat
+     * the note.
+     */
+    public const META_NOTED_PAID_INVOICE_IDS = '_vorgio_noted_paid_invoice_ids';
 
     /** Seconds from the failed checkout to the first run. */
     public const DELAY_SECONDS = 900;
@@ -106,6 +116,17 @@ final class OrphanReconciler
             return;
         }
 
+        if (! $this->payloadCarriesOperationId($order)) {
+            // Stored before 1.0.2: the attempt's invoice carries no operation
+            // id, and the order id alone also matches other orders' invoices.
+            $order->add_order_note(__('A checkout attempt of this order may have created a Vorgio invoice, but its answer was lost and the order failed. The attempt started before an update of Vorgio for WooCommerce, so its invoice cannot be told apart from invoices of other orders with the same order ID and was not cancelled. Please check in Vorgio whether this order has an open invoice and cancel it by hand.', 'vorgio-for-woocommerce'));
+            $order->delete_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+            $order->save();
+            Logger::info('Orphan check skipped: payload stored before the operation id was sent.', ['order_id' => $orderId]);
+
+            return;
+        }
+
         $client = SdkFactory::client();
         if ($client === null) {
             Logger::error('Orphan check skipped: no API token.', ['order_id' => $orderId]);
@@ -114,14 +135,14 @@ final class OrphanReconciler
         }
 
         try {
-            $invoices = $this->orphanedInvoices($client, $order);
+            ['open' => $invoices, 'paid' => $paid] = $this->orphanedInvoices($client, $order);
         } catch (VorgioException $e) {
             $this->retryOrGiveUp($order, $attempt, null, $e);
 
             return;
         }
 
-        if ($invoices === []) {
+        if ($invoices === [] && $paid === []) {
             // Nothing was stored under the unknown attempt: the next attempt
             // stores its own body as the one to replay.
             $order->delete_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD);
@@ -139,6 +160,10 @@ final class OrphanReconciler
         }
         $order = $fresh;
         $operationId = (string) $order->get_meta(CheckoutHandler::META_OPERATION_ID);
+
+        // Before any cancel: a cancel that gives up must not hide that the
+        // customer paid.
+        $this->notePaid($order, $paid);
 
         $reason = sprintf(
             /* translators: %s: order number */
@@ -199,6 +224,13 @@ final class OrphanReconciler
             Logger::info('Orphan invoice cancelled.', ['order_id' => $orderId, 'invoice_id' => $invoice['id']]);
         }
 
+        if ($paid !== []) {
+            // The customer paid an invoice of this attempt: a retry of the
+            // order replays it and takes the paid invoice over, where a fresh
+            // key would bill the customer a second time.
+            return;
+        }
+
         // A retry of this order now creates a fresh invoice instead of
         // replaying the cancelled one. Cleared only after every cancel
         // succeeded: a fresh key next to an open invoice would issue a second.
@@ -223,8 +255,58 @@ final class OrphanReconciler
     }
 
     /**
+     * Whether the stored payload carries the operation id it was sent under
+     * in `metadata.wc_operation_id`, so the invoice it created can be found
+     * by it. A payload stored before 1.0.2, or one that cannot be read, does
+     * not.
+     */
+    private function payloadCarriesOperationId(WC_Order $order): bool
+    {
+        try {
+            $stored = json_decode((string) $order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return false;
+        }
+
+        $operationId = is_array($stored) && is_array($stored['payload'] ?? null) && is_array($stored['payload']['metadata'] ?? null)
+            ? ($stored['payload']['metadata']['wc_operation_id'] ?? null)
+            : null;
+
+        return $operationId === (string) $order->get_meta(CheckoutHandler::META_OPERATION_ID);
+    }
+
+    /**
+     * One note per paid invoice of the attempt, once: the order failed, but
+     * the customer paid, which only the merchant can sort out.
+     *
+     * @param  array<int, array{id: string, number: string}>  $paid
+     */
+    private function notePaid(WC_Order $order, array $paid): void
+    {
+        $stored = (string) $order->get_meta(self::META_NOTED_PAID_INVOICE_IDS);
+        $noted = $stored === '' ? [] : explode(',', $stored);
+
+        foreach ($paid as $invoice) {
+            if (in_array($invoice['id'], $noted, true)) {
+                continue;
+            }
+
+            $order->add_order_note(sprintf(
+                /* translators: %s: Vorgio invoice number */
+                __('The customer has paid Vorgio invoice %s, although this order failed: a checkout attempt of this order created the invoice, but its answer was lost. The invoice was not cancelled. Please check it in Vorgio and complete or refund this order by hand.', 'vorgio-for-woocommerce'),
+                $invoice['number'],
+            ));
+            $noted[] = $invoice['id'];
+            $order->update_meta_data(self::META_NOTED_PAID_INVOICE_IDS, implode(',', $noted));
+            $order->save();
+            Logger::error('Orphan invoice is paid; not cancelled.', ['order_id' => (int) $order->get_id(), 'invoice_id' => $invoice['id']]);
+        }
+    }
+
+    /**
      * The invoices this plugin created for the order's current attempt that
-     * this class has not cancelled yet. The server filters by
+     * this class has not cancelled yet, open and paid apart: a paid invoice
+     * (`paid_at` set) is never cancelled. The server filters by
      * `metadata.wc_order_id` and `metadata.wc_operation_id` (all keys must
      * match); the same checks run here again, so an invoice of another shop
      * or attempt with the same order id, or one without an operation id, is
@@ -233,7 +315,7 @@ final class OrphanReconciler
      * cancelled and a checkout never creates one; a Stornorechnung carries no
      * order metadata.
      *
-     * @return array<int, array{id: string, number: string}>
+     * @return array{open: array<int, array{id: string, number: string}>, paid: array<int, array{id: string, number: string}>}
      */
     private function orphanedInvoices(VorgioClient $client, WC_Order $order): array
     {
@@ -247,7 +329,7 @@ final class OrphanReconciler
         ]);
 
         $cancelled = $this->cancelledIds($order);
-        $found = [];
+        $found = ['open' => [], 'paid' => []];
         foreach (is_array($response['data'] ?? null) ? $response['data'] : [] as $invoice) {
             if (! is_array($invoice)) {
                 continue;
@@ -265,7 +347,7 @@ final class OrphanReconciler
                 continue;
             }
 
-            $found[] = ['id' => $id, 'number' => (string) ($invoice['number'] ?? $id)];
+            $found[($invoice['paid_at'] ?? null) !== null ? 'paid' : 'open'][] = ['id' => $id, 'number' => (string) ($invoice['number'] ?? $id)];
         }
 
         return $found;

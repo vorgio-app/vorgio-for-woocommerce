@@ -123,3 +123,84 @@ Goal met: `PayloadBuilder.php:91` adds `metadata.wc_operation_id`; `OrphanReconc
 ## Step 1 — approved (2026-12-21)
 
 snagio: ticked
+commit: 1a35bc8
+
+## Step 2 — started (2026-12-21)
+
+base_sha: 1a35bc8f9e48a56e7f0270e7189302667090048a
+mode: fresh
+dirty: plans/issues/01a297b2-b2dd-7009-8ebf-680401c885b8-vorgio-for-woocommerce-orphan-clean-up-cancels-paid.log.md
+dirty: plans/issues/01a297b2-b2dd-7009-8ebf-680401c885b8-vorgio-for-woocommerce-orphan-clean-up-cancels-paid.md
+
+## Step 2 — implemented (2026-12-21)
+
+base_sha: 1a35bc8f9e48a56e7f0270e7189302667090048a
+
+### Changed
+- `src/Checkout/OrphanReconciler.php` — `orphanedInvoices()` now returns `{open, paid}` (paid = `paid_at !== null`); paid invoices are never cancelled, never added to `META_CANCELLED_INVOICE_IDS`, and get one note each ("The customer has paid Vorgio invoice %s, although this order failed … complete or refund this order by hand"), written before any cancel so a cancel that gives up cannot hide it.
+- `src/Checkout/OrphanReconciler.php` — new `META_NOTED_PAID_INVOICE_IDS` (`_vorgio_noted_paid_invoice_ids`): a retried run (attempt 2) re-lists the paid invoice and must not repeat the note.
+- `src/Checkout/OrphanReconciler.php` — "no invoice found" branch only when both lists are empty (plan Risk: paid-only must not log a false "found no invoice").
+- `src/Checkout/OrphanReconciler.php` — D4: `payloadCarriesOperationId()` checks the stored payload's `payload.metadata.wc_operation_id` equals the order's operation id; if not (pre-1.0.2, or unreadable JSON), the run makes no API call and no lookup, adds a "check Vorgio by hand" note, clears the payload only (operation id kept, like the no-invoice branch) and returns. Runs before `SdkFactory::client()`, so it works without a token too.
+- `src/Checkout/OrphanReconciler.php` — when a paid invoice was found, payload and operation id are **kept** (see Self-critique: deviation from "cleared only as today").
+- `tests/Unit/OrphanReconcilerTest.php` — fixture payload now carries `metadata.wc_operation_id` like PayloadBuilder since step 1; new tests: paid invoice untouched + one note across two runs + op id/payload kept + no "found no invoice" log + no customer name in logs; paid next to open (open cancelled, paid noted, cancelled ids = open only); pre-1.0.2 payload (3 datasets: metadata without op id, no metadata, unreadable JSON) → zero HTTP calls, one note across two runs, payload cleared, op id kept.
+- `languages/vorgio-for-woocommerce.pot`, `languages/vorgio-for-woocommerce-de_DE.po` (+ generated `de_DE_formal` .po and both `.mo`) — the two new notes, German in formal "Sie".
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/OrphanReconcilerTest.php → Tests:    28 passed (151 assertions)
+vendor/bin/pest tests/Unit/OrphanReconcilerTest.php tests/Unit/CheckoutHandlerTest.php → Tests:    97 passed (500 assertions)
+composer lint → {"about":"PHP CS Fixer 3.95.1 …","files":[],…}
+bin/i18n.sh --check → ==> languages/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match.
+composer stan → [OK] No errors
+```
+tree: 941762c86786f7ab104d84552157d44cd0a1af3f
+
+### Self-critique
+- **Deviation from the step text "payload/operation id are cleared only as today":** with a paid invoice found, today's code would clear both (after cancelling it). Clearing the operation id now would let a retry of the failed order mint a fresh key and issue a second invoice to a customer who already paid (violates "one order, one invoice"). Keeping both lets a retry replay the stored payload under the same key and take the paid invoice over (CheckoutHandler's replay path + takeover note). The order stays an orphan candidate, but a further run only re-lists and adds no note (dedup meta). The plan's "Review hardest" names exactly this question; I chose the conservative side.
+- Considered adding paid notes only after the cancel loop (no new meta needed) — rejected: a cancel that gives up returns early and the merchant would never learn the customer paid.
+- Paid next to an open invoice under one operation id (test 2) is mostly theoretical (one checkout key → one invoice); with the payload kept, a retry would replay the key and get whichever invoice the server stored for it. Least sure about this edge.
+- D4 treats an unreadable stored payload like a pre-1.0.2 one (note, no lookup) rather than silently skipping — it cannot be told apart either.
+- Notes carry only invoice numbers; logs carry order and invoice ids only (asserted: no "Jane Doe" in logs).
+
+### Pressure-test questions for the reviewer
+1. Is keeping `META_CHECKOUT_PAYLOAD` + `META_OPERATION_ID` after a paid invoice was found right, versus the plan's "cleared only as today"? Check against CheckoutHandler::handle replay/takeover (lines ~146-170, 259).
+2. Does `paid_at` appear in the `GET /v1/invoices` list items? (`../vorgio-app/app/Http/Resources/InvoiceResource.php:44` sends `paid_at`; confirm the list endpoint uses that resource.)
+3. Is the paid note's wording plain enough ("The customer has paid …, although this order failed") and the German translation accurate?
+
+## Step 2 — reviewed (2026-12-21)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: paid invoices split out by `paid_at`, never cancelled nor remembered as cancelled, one note each (deduped via `_vorgio_noted_paid_invoice_ids`, written before any cancel); "found no invoice" only when open and paid are both empty (plan Risk covered, asserted in test); D4 legacy/unreadable payload → no API call, note, payload cleared, op id kept, runs before the token check · Verify (tree MATCH, fast commands re-run): `vendor/bin/pest tests/Unit/OrphanReconcilerTest.php` → 28 passed (151 assertions); `composer lint` → files: []; `bin/i18n.sh --check` → current, de_DE complete (0 untranslated, 0 fuzzy) · `composer stan` → [OK] No errors · conventions: Non-negotiables (one order one invoice, server contract, PII: notes carry invoice numbers only, logs ids only, asserted no "Jane Doe"), Framework correctness (strict_types, WC_Order CRUD only), Tests & hygiene (Pest, `data` envelope) · scope: only the step's files · walkthrough n/a (`none`).
+
+### Answers to the pressure-test questions
+1. Keeping `META_CHECKOUT_PAYLOAD` + `META_OPERATION_ID` after a paid invoice is right, and the deviation from "cleared only as today" is the only outcome consistent with the "One order, one invoice" non-negotiable: with the op id cleared, `CheckoutHandler::operationIdFor()` mints a fresh UUIDv7 and a retry issues a second invoice to a customer who already paid. With both kept, a retry sends under the same key: same bytes → the server replays the stored 2xx (the paid invoice); different body → idempotency conflict → `firstPayload` replay (CheckoutHandler.php ~146-165) → `applyTakeover`. No reschedule loop: the run schedules nothing on the paid path, and a later run only re-lists (note deduped, asserted across two runs). Step 3's CHANGELOG should state that a failed order with a paid invoice keeps its key.
+2. Yes: `InvoiceController::index` (`../vorgio-app/app/Http/Controllers/Api/V1/InvoiceController.php:78`) returns `InvoiceResource::collection(...)`, and `InvoiceResource.php:44` sends `paid_at` as a date or null. A missing key is read as open, which is the safe default only because the server always sends it.
+3. Wording is plain: it says the customer paid, the order failed, the invoice was not cancelled, and what to do (check in Vorgio, complete or refund). German is accurate, formal "Sie", consistent with the existing notes ("Bezahlversuch", "von Hand"); de_DE_formal matches.
+
+## Decision (2026-12-21)
+
+**D3a — A run that finds a paid invoice keeps the payload and the operation id (Step 2, accepted in review).** Clearing them would give a retry of the order a fresh key and a second invoice to a customer who already paid; kept, a retry replays under the same key and takes the paid invoice over. Step 3's CHANGELOG entry should say so.
+
+## Step 2 — approved (2026-12-21)
+
+snagio: ticked

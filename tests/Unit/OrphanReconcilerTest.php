@@ -27,7 +27,8 @@ function vorgio_test_orphan_order(int $id): WC_OrderStub
     $order->update_meta_data(CheckoutHandler::META_OPERATION_ID, VORGIO_TEST_ORPHAN_OPERATION_ID);
     $order->update_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD, json_encode([
         'operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID,
-        'payload' => ['client' => ['name' => 'Jane Doe']],
+        // As PayloadBuilder builds it since 1.0.2: tagged with the attempt's operation id.
+        'payload' => ['client' => ['name' => 'Jane Doe'], 'metadata' => ['wc_order_id' => $id, 'wc_operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID]],
     ], JSON_THROW_ON_ERROR));
     $order->update_status('failed');
 
@@ -93,6 +94,17 @@ function vorgio_test_timed_out(string $method, string $uri): array
 }
 
 const VORGIO_TEST_CANCELLED_NOTE = 'Vorgio invoice 2026-0042 was cancelled: a checkout attempt of this order created it, but its answer was lost and the order failed.';
+
+const VORGIO_TEST_PAID_NOTE = 'The customer has paid Vorgio invoice 2026-0042, although this order failed: a checkout attempt of this order '
+    .'created the invoice, but its answer was lost. The invoice was not cancelled. Please check it in Vorgio and complete or refund this order by hand.';
+
+/**
+ * @return array<int, string>
+ */
+function vorgio_test_log_messages(): array
+{
+    return array_column($GLOBALS['vorgio_wc_test_logs'], 'message');
+}
 
 it('registers the action hook', function () {
     (new OrphanReconciler())->register();
@@ -366,3 +378,85 @@ it('asks the merchant to check the order when a retry took the invoice over duri
         ->and($order->get_saved_meta()[array_key_last($order->get_saved_meta())][CheckoutHandler::META_INVOICE_ID] ?? null)
         ->toBe(VORGIO_TEST_ORPHAN_ID);
 });
+
+it('never cancels a paid invoice and tells the merchant the customer paid, once', function () {
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_invoice_list([vorgio_test_listed_invoice(712, ['paid_at' => '2026-12-20'])]),
+        vorgio_test_invoice_list([vorgio_test_listed_invoice(712, ['paid_at' => '2026-12-20'])]),
+    ]);
+    $order = vorgio_test_orphan_order(712);
+    $payload = $order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD);
+    $reconciler = new OrphanReconciler();
+
+    $reconciler->run(712);
+    $reconciler->run(712, 2);
+
+    expect($history)->toHaveCount(2)
+        ->and($history[0]['request']->getMethod())->toBe('GET')
+        ->and($history[1]['request']->getMethod())->toBe('GET')
+        ->and(vorgio_test_note_texts($order))->toBe([VORGIO_TEST_PAID_NOTE])
+        ->and($order->get_meta(OrphanReconciler::META_CANCELLED_INVOICE_IDS))->toBe('')
+        ->and($order->get_meta(OrphanReconciler::META_NOTED_PAID_INVOICE_IDS))->toBe(VORGIO_TEST_ORPHAN_ID)
+        // Kept: a retry of the order takes the paid invoice over instead of billing again.
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe(VORGIO_TEST_ORPHAN_OPERATION_ID)
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe($payload)
+        ->and($order->get_status())->toBe('failed')
+        ->and(vorgio_test_log_messages())->not->toContain('Orphan check found no invoice.')
+        ->and(implode("\n", vorgio_test_log_messages()))->not->toContain('Jane Doe');
+});
+
+it('cancels the open invoice next to a paid one and keeps the operation id', function () {
+    $paid = '0193f7b0-6666-7e1f-8a9b-1c2d3e4f5a6b';
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_invoice_list([
+            vorgio_test_listed_invoice(713, ['id' => $paid, 'number' => '2026-0051', 'paid_at' => '2026-12-20']),
+            vorgio_test_listed_invoice(713, ['paid_at' => null]),
+        ]),
+        vorgio_test_storno_created(),
+    ]);
+    $order = vorgio_test_orphan_order(713);
+
+    (new OrphanReconciler())->run(713);
+
+    expect($history)->toHaveCount(2)
+        ->and($history[1]['request']->getUri()->getPath())->toBe('/api/v1/invoices/'.VORGIO_TEST_ORPHAN_ID.'/cancel')
+        ->and($order->get_meta(OrphanReconciler::META_CANCELLED_INVOICE_IDS))->toBe(VORGIO_TEST_ORPHAN_ID)
+        ->and($order->get_meta(OrphanReconciler::META_NOTED_PAID_INVOICE_IDS))->toBe($paid)
+        ->and(vorgio_test_note_texts($order))->toBe([
+            str_replace('2026-0042', '2026-0051', VORGIO_TEST_PAID_NOTE),
+            VORGIO_TEST_CANCELLED_NOTE,
+        ])
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe(VORGIO_TEST_ORPHAN_OPERATION_ID);
+});
+
+it('asks the merchant to check by hand and looks nothing up for a payload stored before 1.0.2', function (string $payload) {
+    $history = vorgio_test_mock_sdk([vorgio_test_invoice_list([vorgio_test_listed_invoice(714)])]);
+    $order = vorgio_test_orphan_order(714);
+    $order->update_meta_data(CheckoutHandler::META_CHECKOUT_PAYLOAD, $payload);
+    $reconciler = new OrphanReconciler();
+
+    $reconciler->run(714);
+    $reconciler->run(714);
+
+    expect($history)->toHaveCount(0)
+        ->and(vorgio_test_note_texts($order))->toBe([
+            'A checkout attempt of this order may have created a Vorgio invoice, but its answer was lost and the order failed. '
+            .'The attempt started before an update of Vorgio for WooCommerce, so its invoice cannot be told apart from invoices '
+            .'of other orders with the same order ID and was not cancelled. Please check in Vorgio whether this order has an open '
+            .'invoice and cancel it by hand.',
+        ])
+        ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('')
+        ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe(VORGIO_TEST_ORPHAN_OPERATION_ID)
+        ->and($order->get_meta(OrphanReconciler::META_CANCELLED_INVOICE_IDS))->toBe('')
+        ->and(implode("\n", vorgio_test_log_messages()))->not->toContain('Jane Doe');
+})->with([
+    'no operation id in the metadata' => fn () => json_encode([
+        'operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID,
+        'payload' => ['client' => ['name' => 'Jane Doe'], 'metadata' => ['wc_order_id' => 714, 'source' => 'vorgio-for-woocommerce']],
+    ], JSON_THROW_ON_ERROR),
+    'no metadata' => fn () => json_encode([
+        'operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID,
+        'payload' => ['client' => ['name' => 'Jane Doe']],
+    ], JSON_THROW_ON_ERROR),
+    'unreadable' => fn () => '{"operation_id":',
+]);
