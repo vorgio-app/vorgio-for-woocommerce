@@ -10,8 +10,10 @@
 //   POST /api/v1/invoices/{id}/cancel   201 {data: <Stornorechnung>}
 //
 // with the API's Bearer authentication (401 `Unauthenticated.`) and its Idempotency
-// middleware: the same key with the same body replays the stored answer, the same key
-// with another body answers the 409 idempotency-key-conflict problem.
+// middleware, in the app's order (`auth:sanctum` first): every /api/v1 POST needs an
+// Idempotency-Key, a missing or blank one answers the 400 bad-request problem; the same
+// key with the same body replays the stored answer, the same key with another body
+// answers the 409 idempotency-key-conflict problem. The control API below needs no key.
 //
 // Webhooks are never sent on their own: a spec asks for one through the control API,
 // and the stub signs it exactly as app/Jobs/DispatchWebhook.php does
@@ -43,6 +45,7 @@ if (TOKEN === '' || SECRET === '') {
 }
 
 const PROBLEM_IDEMPOTENCY_CONFLICT = 'https://vorgio.app/problems/idempotency-key-conflict';
+const PROBLEM_BAD_REQUEST = 'https://vorgio.app/problems/bad-request';
 const TEAM_ID = 1;
 
 /** @type {Map<string, object>} invoice id → invoice resource */
@@ -209,6 +212,25 @@ function bearerOk(req) {
     return req.headers.authorization === `Bearer ${TOKEN}`;
 }
 
+/**
+ * Answers the app's 400 problem when the request carries no Idempotency-Key, as
+ * App\Http\Middleware\Idempotency does for every POST (blank counts as missing).
+ * Call it after the Bearer check. Returns whether it answered.
+ */
+function refusedWithoutKey(req, res) {
+    if (String(req.headers['idempotency-key'] ?? '').trim() !== '') {
+        return false;
+    }
+    json(res, 400, {
+        type: PROBLEM_BAD_REQUEST,
+        title: 'Bad Request',
+        status: 400,
+        detail: 'Idempotency-Key header is required for POST requests.',
+    });
+
+    return true;
+}
+
 function json(res, status, body) {
     res.writeHead(status, {
         'content-type': status >= 400 && body?.type ? 'application/problem+json' : 'application/json',
@@ -262,9 +284,14 @@ const routes = [
 
             return json(res, 401, { message: 'Unauthenticated.' });
         }
+        if (refusedWithoutKey(req, res)) {
+            record.status = 400;
+
+            return;
+        }
 
         const bodyHash = createHash('sha256').update(raw).digest('hex');
-        const stored = key === '' ? undefined : idempotency.get(key);
+        const stored = idempotency.get(key);
         if (stored && stored.bodyHash !== bodyHash) {
             record.status = 409;
 
@@ -287,7 +314,7 @@ const routes = [
         const answer = createCheckout(body);
         record.status = answer.status;
         record.invoice_id = answer.body?.data?.invoice?.id ?? null;
-        if (key !== '' && answer.status < 300) {
+        if (answer.status < 300) {
             idempotency.set(key, { bodyHash, ...answer });
         }
 
@@ -306,6 +333,9 @@ const routes = [
     ['POST', /^\/api\/v1\/invoices\/([^/]+)\/cancel$/, async (req, res, m) => {
         if (!bearerOk(req)) {
             return json(res, 401, { message: 'Unauthenticated.' });
+        }
+        if (refusedWithoutKey(req, res)) {
+            return;
         }
         const invoice = invoices.get(decodeURIComponent(m[1]));
         if (!invoice) {
