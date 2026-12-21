@@ -912,3 +912,10 @@ Shop left: release ZIP active (1.0.0), HPOS on, en_US, gateway on https://vorgio
 ## Full suite (2026-12-20)
 
 - **Result:** GREEN — reported by the maintainer (`composer test`)
+
+## vorgio.app invoices:cancel — token swap and orphan clean-up (from 01a2930c-8354-7007-a7b2-46061bb98d8c) (2026-12-21)
+
+- vorgio.app is deployed with `invoices:cancel` (vorgio-app issue `01a2930c-8354-7007-a7b2-46061bb98d8c`); the Shop-Checkout preset ticks `checkouts:write`, `invoices:read`, `invoices:mark-paid`, `invoices:cancel`, `webhooks:manage`. `POST /api/v1/invoices/{id}/cancel` answers 201 (Storno), 403 without the ability.
+- Smoke-test token replaced: `.env` and the local shop's gateway (`bin/wp-env.sh gateway`) now carry "WooCommerce smoke test (local, cancel 2)", minted with the preset (sha256 prefix `3e76d6c33ae0`; value never printed). The old "WooCommerce smoke test (local)" is revoked. So TC-5 (cancel in Vorgio) is no longer blocked by the token.
+- Orphan clean-up checked once against vorgio.app test mode (WP-CLI simulation): order 15 → invoice `TEST-2026-12-26`; lost answer simulated (invoice meta removed, payload meta set, status `failed`), `OrphanReconciler::run(15)` → `TEST-2026-12-26` cancelled, order note written, id in `_vorgio_cancelled_invoice_ids`.
+- **Defect exposed:** the same run also cancelled `TEST-2026-12-02` and `TEST-2026-12-15`, **paid** invoices of earlier smoke-test orders that also had WooCommerce order id 15 (the shop had been reset since). `src/Checkout/OrphanReconciler.php` `orphanedInvoices()` (lines 230–250) matches only `metadata.wc_order_id` + `metadata.source`; order ids repeat after a shop reset and collide when two shops share one Vorgio team, and paid invoices are not excluded. In live mode this would Storno a paid invoice of another order. Fix: also match the operation id or a shop id, and skip paid invoices. Carried forward from the vorgio-app issue as bug · M.
