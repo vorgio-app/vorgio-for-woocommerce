@@ -278,3 +278,89 @@ Goal: 1.0.2 in plugin header (`vorgio-for-woocommerce.php:7`), `VORGIO_WC_VERSIO
 ## Step 3 — approved (2026-12-21)
 
 snagio: ticked
+commit: e4a8209
+
+## Browser test (2026-12-21)
+
+- **Result:** SKIPPED — backend only: orphan-reconciler job and payload metadata; covered by tests/Unit/OrphanReconcilerTest.php and tests/Unit/PayloadBuilderTest.php (user's decision)
+
+## Triage (2026-12-21)
+
+| # | item | from | disposition | why |
+|---|---|---|---|---|
+| 1 | design · `src/Webhook/WebhookController.php:186-203,252` — an event for an invoice of another shop/attempt with the same `wc_order_id` adds a misleading "not this order's invoice" note, or is deferred with a 409 while the order's checkout is in flight | Plan cut scope + Step 1 — implemented (duplicate merged) | fix | default: when the event's `metadata.wc_operation_id` is set and differs from the order's `_vorgio_operation_id`, acknowledge it with a log line only (no note, no 409); events without the key behave as today · S |
+
+Already done / elsewhere: none
+Planning signal: none
+
+## Step 4 — started (2026-12-21)
+
+base_sha: e4a8209ab36fe5f332156c7e9a99a0705736e88d
+mode: fresh
+dirty: plans/issues/01a297b2-b2dd-7009-8ebf-680401c885b8-vorgio-for-woocommerce-orphan-clean-up-cancels-paid.log.md
+dirty: plans/issues/01a297b2-b2dd-7009-8ebf-680401c885b8-vorgio-for-woocommerce-orphan-clean-up-cancels-paid.md
+
+## Step 4 — implemented (2026-12-21)
+
+base_sha: e4a8209ab36fe5f332156c7e9a99a0705736e88d
+
+### Changed
+- `src/Webhook/WebhookController.php` — new `isAnotherAttempt()` (event `metadata.wc_operation_id` is a non-empty string and differs from the order's `_vorgio_operation_id`, or the order has none) and `onAnotherAttempt()` (record handled, save, log; no note, no 409). Checked first inside the foreign-invoice branch of `dispatch()`, before the in-flight 409 and `onForeignInvoice()`; events for the order's own stored invoice never reach it. Class docblock gains one paragraph.
+- `tests/Unit/WebhookControllerTest.php` — helper `vorgio_test_attempt_payload()` and 7 tests (9 cases): another attempt's invoice while in flight → 200, no note, recorded; another attempt's invoice on an order holding its own (sent/paid/reminder_sent) → no note, unchanged; order without operation id + keyed event → no note; own attempt in flight → still 409, then applied; own attempt, other invoice → foreign note as today; no key on an order with an operation id → foreign note as today; own stored invoice with a different operation id → applied normally.
+- `CHANGELOG.md`, `readme.txt` — one Fixed sentence each under 1.0.2.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+vendor/bin/pest tests/Unit/WebhookControllerTest.php → Tests:    61 passed (234 assertions)
+composer lint → "files":[] (clean)
+composer format → "files":[] (nothing to change)
+composer stan → [OK] No errors
+mutation: `if (false && $this->isAnotherAttempt(...))` → Tests: 5 failed, 56 passed (the new another-attempt cases), restored
+```
+tree: 4e12de9c928b261b43d24a756d86e838a6570dfb
+
+### Self-critique
+- Server side checked: every `Broadcast*Webhook` listener in `../vorgio-app/app/Listeners` sends `'metadata' => $invoice->metadata` (cancelled: the original's), so `wc_operation_id` set by `PayloadBuilder` reaches the event as `$event->metadata['wc_operation_id']`.
+- Own in-flight event: `CheckoutHandler` saves the operation id together with `META_CHECKOUT_STARTED_AT` before the request, so an early event of the own attempt matches and still gets the 409 (pinned by the 383 test).
+- Order whose operation id the orphan run cleared: the run clears it only after cancelling every invoice and only when none is paid (`OrphanReconciler.php:227-238`), and it notes each cancel itself. Later events of that attempt (its `invoice.cancelled` already got no note before; a late `invoice.sent`) are now silent. I judged that no note is lost that the merchant needs; a retry under a fresh operation id treats the old attempt's events the same way.
+- Considered also skipping the check when the order holds no operation id at all (pre-1.0.2 orders): rejected, the plan's goal says "or the order has none", and a keyed event can only come from a 1.0.2 invoice, i.e. never one this order's current attempt created.
+- A non-string `wc_operation_id` is treated like an absent key (behaves as today) — least sure whether the reviewer prefers it judged as foreign.
+
+### Pressure-test questions for the reviewer
+1. Can an event for the order's own stored invoice ever reach `onAnotherAttempt()`? (It sits inside `$eventInvoiceId !== $storedInvoiceId`; test 386 pins it.)
+2. Does any path give an order a stored invoice / takeover whose `wc_operation_id` differs from the order's current `_vorgio_operation_id` while an early event is in flight (e.g. `operationIdFor()` regenerating a non-UUIDv7 id)? Then that event would be dropped instead of 409'd.
+3. Is a silent late `invoice.sent` of an orphan-cleaned attempt acceptable, given the run's own cancel note?
+
+## Step 4 — reviewed (2026-12-21)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- `CHANGELOG.md:18`, `readme.txt:101` — the Fixed sentence claimed every other-shop/other-attempt webhook is now silent; an invoice without `metadata.wc_operation_id` (created before 1.0.2, e.g. by another shop on an older version) still gets the foreign note. Narrowed to "an invoice that another shop or another checkout attempt created with version 1.0.2 or later" — docs only, checked against `isAnotherAttempt()`.
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal met: check sits only inside `$eventInvoiceId !== $storedInvoiceId`, before the in-flight 409 and `onForeignInvoice()`; records handled + logs, no note · `vendor/bin/pest tests/Unit/WebhookControllerTest.php` → 61 passed (234 assertions), run by me (tree MATCH) · `composer lint` → files [] · `composer stan` → [OK] No errors · Non-negotiables (idempotency kept via recordHandled; logs carry ids only; strings unchanged/translated), Framework correctness, Tests & hygiene (real event shape with `metadata`, stubs used) · `WebhookEvent::$metadata` is `array<string, mixed>` in `../vorgio-php/src/WebhookEvent.php:25`, so the `is_string` guard is right · self-critique claims verified against `CheckoutHandler.php` (operation id saved with the in-flight marker before the call) · walkthrough n/a (none).
+
+### Answers to the pressure-test questions
+1. No. `isAnotherAttempt()` is only reached when the event's invoice id is empty or differs from `META_INVOICE_ID` (`WebhookController.php:196-201`); the 386 test pins an own stored invoice with a foreign operation id being applied (→ processing).
+2. No. `operationIdFor()` (`CheckoutHandler.php:399-411`) replaces a stored id only when it is not a UUIDv7, which the SDK never sends, so no invoice can carry it; the replay sends `firstPayload`, stored per operation id (`firstPayload()` rejects another id), so a takeover invoice carries the order's current id; a pre-1.0.2 stored payload has no key and is judged as before. Only the orphan run deletes the id (`OrphanReconciler.php:238`), after cancelling with its own note.
+3. Yes. The orphan run clears the id only after cancelling every invoice of the attempt and only when none is paid, noting each cancel; a late `invoice.sent` of a cancelled invoice carries nothing the merchant must act on, and it is logged.
+
+## Step 4 — approved (2026-12-21)
+
+snagio: ticked

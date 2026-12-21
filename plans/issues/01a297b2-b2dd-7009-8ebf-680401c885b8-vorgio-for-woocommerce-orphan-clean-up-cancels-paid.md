@@ -82,3 +82,13 @@ and the submission stay with the maintainer.
 - **Review hardest:** the entries describe merchant-visible behaviour honestly (that pre-1.0.2 in-flight attempts now get a note instead of a cancel), and Keep-a-Changelog format holds.
 - **Risks:** `README.md` or readme.txt FAQ text describing the orphan clean-up — check and adjust in this step if it says "cancels the invoices of the order".
 - **Walkthrough:** none
+
+### Step 4 — Ignore webhooks for another attempt's invoice without a note or a 409 — ✅ done
+
+- **Goal:** In `WebhookController`, an event whose `metadata.wc_operation_id` is set and differs from the order's `_vorgio_operation_id` (or the order has none) is acknowledged with a log line only: no order note, no 409 deferral, recorded as handled. Events without the key, and events naming the order's own attempt, behave as today. The class docblock says so; the 1.0.2 CHANGELOG/readme.txt Fixed entry mentions it in one sentence.
+  - triage #1 — pinned by new `WebhookControllerTest` cases: foreign attempt id → no note, 2xx not 409 while in flight; same attempt id → note as today; no key → note as today.
+- **Files:** `src/Webhook/WebhookController.php`, `tests/Unit/WebhookControllerTest.php`, `CHANGELOG.md`, `readme.txt`.
+- **Verify:** `vendor/bin/pest tests/Unit/WebhookControllerTest.php && composer lint` — new cases pass, nothing regresses.
+- **Review hardest:** that an event for the order's **own** stored invoice is never affected (the check sits only on the foreign-invoice/in-flight branch), and that an order whose operation id the orphan run cleared does not lose a note it should get.
+- **Risks:** the in-flight 409 exists so an own invoice's early event is redelivered; a wrongly-matched foreign check would drop it — test the same-id in-flight case.
+- **Walkthrough:** none

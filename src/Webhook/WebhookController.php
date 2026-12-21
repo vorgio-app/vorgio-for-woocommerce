@@ -49,6 +49,14 @@ use WP_REST_Server;
  * for an order without a stored invoice id is answered with a 409, so
  * Vorgio delivers it again once the answer stored the id.
  *
+ * Neither applies to an event for an invoice the order does not hold
+ * whose `metadata.wc_operation_id` names another checkout attempt than
+ * the order's {@see CheckoutHandler::META_OPERATION_ID}, or whose order
+ * has none: the invoice belongs to another shop or attempt with the same
+ * WooCommerce order id. Such an event is recorded as handled and logged,
+ * with no note and no 409. Events without the key, and events of the
+ * order's own attempt, are judged as above.
+ *
  * A checkout that takes over the invoice of an earlier attempt applies
  * that invoice's `invoice.sent` itself ({@see self::applyTakenOverInvoiceSent()}):
  * the event may have reached the order before, as a foreign invoice. The
@@ -186,6 +194,12 @@ final class WebhookController
         $storedInvoiceId = (string) $order->get_meta(CheckoutHandler::META_INVOICE_ID);
         $eventInvoiceId = (string) ($this->invoiceData($event)['id'] ?? '');
         if ($eventInvoiceId === '' || $eventInvoiceId !== $storedInvoiceId) {
+            if ($this->isAnotherAttempt($order, $event)) {
+                $this->onAnotherAttempt($order, $event);
+
+                return null;
+            }
+
             if ($storedInvoiceId === '' && $this->checkoutInFlight($order)) {
                 Logger::info('Webhook deferred: the order\'s checkout is waiting for its answer.', [
                     'event_id' => $event->id,
@@ -236,6 +250,44 @@ final class WebhookController
         $startedAt = (int) $order->get_meta(CheckoutHandler::META_CHECKOUT_STARTED_AT);
 
         return $startedAt > 0 && time() - $startedAt < self::CHECKOUT_IN_FLIGHT_SECONDS;
+    }
+
+    /**
+     * Whether the event's invoice was created by another checkout attempt
+     * than the order's current one: its `metadata.wc_operation_id` is set
+     * and differs from the order's {@see CheckoutHandler::META_OPERATION_ID},
+     * or the order has none. Such an invoice belongs to another shop or to
+     * an attempt the orphan clean-up already settled: the WooCommerce order
+     * id alone does not make it this order's. An event without the key (an
+     * invoice created before 1.0.2) is not judged by it.
+     */
+    private function isAnotherAttempt(WC_Order $order, WebhookEvent $event): bool
+    {
+        $eventOperationId = $event->metadata['wc_operation_id'] ?? null;
+        if (! is_string($eventOperationId) || $eventOperationId === '') {
+            return false;
+        }
+
+        return $eventOperationId !== (string) $order->get_meta(CheckoutHandler::META_OPERATION_ID);
+    }
+
+    /**
+     * An event for an invoice of another checkout attempt
+     * ({@see self::isAnotherAttempt()}): recorded as handled and logged,
+     * with no order note and no redelivery: a note would tie the order to
+     * an invoice it does not hold, and no later answer of the order's own
+     * checkout makes that invoice the order's.
+     */
+    private function onAnotherAttempt(WC_Order $order, WebhookEvent $event): void
+    {
+        $this->recordHandled($order, $event);
+        $order->save();
+
+        Logger::info('Webhook ignored: the invoice belongs to another checkout attempt.', [
+            'event_id' => $event->id,
+            'event_type' => $event->type,
+            'order_id' => $order->get_id(),
+        ]);
     }
 
     /**

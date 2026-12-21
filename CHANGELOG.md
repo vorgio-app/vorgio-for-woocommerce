@@ -15,6 +15,7 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 - The clean-up after a failed order cancels only the invoice of that order's own lost checkout attempt. Earlier versions looked invoices up by WooCommerce order ID alone, so after a shop reset or restore, or with two shops on one Vorgio team, they could cancel invoices of other orders with the same order ID, paid ones included. Each new invoice now carries the ID of its checkout attempt, and the clean-up cancels an invoice only when both IDs match. Invoices created before 1.0.2 do not carry it and are never cancelled by the clean-up.
 - The clean-up never cancels a paid invoice. If the customer has already paid the invoice of a failed order, an order note asks you to check it in Vorgio and complete or refund the order by hand.
 - A checkout attempt that started before the update to 1.0.2 and whose answer was lost is no longer cleaned up automatically: its invoice cannot be told apart from those of other orders. The order gets a note asking you to check in Vorgio whether it has an open invoice and to cancel it by hand.
+- A webhook for an invoice that another shop or another checkout attempt created with version 1.0.2 or later under the same WooCommerce order ID no longer adds an order note or is answered with an error that makes Vorgio deliver it again; it is only logged.
 
 ## [1.0.1] - 2026-12-20
 
