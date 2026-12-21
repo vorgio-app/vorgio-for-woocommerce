@@ -6,7 +6,7 @@ msgstr ""
 "Language-Team: Vorgio\n"
 "Last-Translator: Vorgio\n"
 "MIME-Version: 1.0\n"
-"PO-Revision-Date: 2026-12-21T09:34:34+00:00\n"
+"PO-Revision-Date: 2026-12-21T10:17:46+00:00\n"
 "POT-Creation-Date: 2026-12-17T11:06:38+00:00\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
@@ -401,58 +401,58 @@ msgstr "Gespeichert — leer lassen, um es beizubehalten"
 msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
 msgstr "Wir konnten Ihre Rechnung nicht ausstellen. Bitte versuchen Sie es erneut oder kontaktieren Sie uns, wenn das Problem weiterhin besteht."
 
-#: src/Webhook/WebhookController.php:122
+#: src/Webhook/WebhookController.php:130
 msgid "Webhook secret not configured."
 msgstr "Das Webhook-Secret ist nicht eingerichtet."
 
-#: src/Webhook/WebhookController.php:198
+#: src/Webhook/WebhookController.php:212
 msgid "The checkout of this order is still waiting for its answer; please deliver the event again."
 msgstr "Der Bezahlvorgang dieser Bestellung wartet noch auf seine Antwort; bitte stellen Sie das Ereignis erneut zu."
 
 #. translators: 1: webhook event type, e.g. invoice.sent; 2: Vorgio invoice number
-#: src/Webhook/WebhookController.php:267
+#: src/Webhook/WebhookController.php:319
 #, php-format
 msgid "Vorgio sent %1$s for invoice %2$s, which is not this order's invoice; the order was left unchanged."
 msgstr "Vorgio hat %1$s für die Rechnung %2$s gesendet, die nicht die Rechnung dieser Bestellung ist; die Bestellung bleibt unverändert."
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:307
+#: src/Webhook/WebhookController.php:359
 #, php-format
 msgid "Vorgio confirmed invoice %s was sent."
 msgstr "Vorgio hat den Versand der Rechnung %s bestätigt."
 
-#: src/Webhook/WebhookController.php:310
+#: src/Webhook/WebhookController.php:362
 msgid "Vorgio confirmed the invoice was sent."
 msgstr "Vorgio hat den Versand der Rechnung bestätigt."
 
-#: src/Webhook/WebhookController.php:346
+#: src/Webhook/WebhookController.php:398
 msgid "The order stays on hold because the invoice total differs from the order total."
 msgstr "Die Bestellung bleibt in Wartestellung, weil der Rechnungsbetrag von der Bestellsumme abweicht."
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:375
+#: src/Webhook/WebhookController.php:427
 #, php-format
 msgid "Vorgio marked invoice %s as paid."
 msgstr "Vorgio hat die Rechnung %s als bezahlt markiert."
 
-#: src/Webhook/WebhookController.php:378
+#: src/Webhook/WebhookController.php:430
 msgid "Vorgio marked the invoice as paid."
 msgstr "Vorgio hat die Rechnung als bezahlt markiert."
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:414
+#: src/Webhook/WebhookController.php:466
 #, php-format
 msgid "Vorgio invoice %s was cancelled."
 msgstr "Vorgio-Rechnung %s wurde storniert."
 
 #. translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, e.g. 2027-01-15
-#: src/Webhook/WebhookController.php:441
+#: src/Webhook/WebhookController.php:493
 #, php-format
 msgid "Vorgio sent a payment reminder for invoice %1$s, payable by %2$s."
 msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %1$s gesendet, zahlbar bis %2$s."
 
 #. translators: %s: Vorgio invoice number
-#: src/Webhook/WebhookController.php:447
+#: src/Webhook/WebhookController.php:499
 #, php-format
 msgid "Vorgio sent a payment reminder for invoice %s."
 msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %s gesendet."
