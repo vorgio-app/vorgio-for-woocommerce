@@ -3,7 +3,7 @@ Contributors: vorgio
 Tags: woocommerce, invoice, e-rechnung, xrechnung, zugferd
 Requires at least: 6.4
 Tested up to: 7.2
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 Requires PHP: 8.2
 WC requires at least: 8.0
 WC tested up to: 11.3
@@ -60,7 +60,7 @@ Customer name, address, and email are forwarded to Vorgio so the invoice can be 
 
 = What happens if Vorgio is unreachable at checkout? =
 
-The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. If the request may have reached Vorgio before the connection broke, the plugin checks 15 minutes later whether Vorgio created an invoice for the order; if the order is still failed by then, it cancels that invoice (Vorgio issues a Stornorechnung) and notes it on the order. The API token needs the `invoices:read` and `invoices:cancel` abilities for this, which the **Shop checkout (one-shot)** preset grants; without it, an order note asks you to cancel the invoice in Vorgio by hand.
+The order is held with status `failed` and a structured note describing the error. The customer sees a friendly retry message. If the request may have reached Vorgio before the connection broke, the plugin checks 15 minutes later whether Vorgio created an invoice for the order; if the order is still failed by then, it cancels that invoice (Vorgio issues a Stornorechnung) and notes it on the order. A paid invoice is never cancelled; an order note asks you to check it in Vorgio instead. The API token needs the `invoices:read` and `invoices:cancel` abilities for this, which the **Shop checkout (one-shot)** preset grants; without it, an order note asks you to cancel the invoice in Vorgio by hand.
 
 = Does it work with the block-based checkout? =
 
@@ -76,8 +76,8 @@ This plugin connects to the Vorgio API, run by Vorgio at `https://vorgio.app` (o
 
 The plugin calls Vorgio in two situations:
 
-* **At checkout**, when a customer places an order with "Pay by invoice (Vorgio)", and again when that checkout is retried. One request creates the customer, issues the invoice and sends it. It contains: the billing name and company, billing address (street, address line 2, postcode, city, country) and billing email; the invoice language (German or English); the WooCommerce customer ID (the order ID for guests); the order number, order ID and currency; the line items, shipping and fees with name, quantity and net amount, plus any discount; the tax rate and payment term; the email subject and text from the gateway settings, with order number, site name and customer name filled in; and the plugin version.
-* **When a failed order is cleaned up**: if the answer to a checkout request was lost and the order is still failed 15 minutes later (retried once an hour later if Vorgio cannot be reached), the plugin asks Vorgio for the invoices it created for that order, by WooCommerce order ID, and cancels each one it finds. The cancellation carries the Vorgio invoice ID and a reason naming the order number.
+* **At checkout**, when a customer places an order with "Pay by invoice (Vorgio)", and again when that checkout is retried. One request creates the customer, issues the invoice and sends it. It contains: the billing name and company, billing address (street, address line 2, postcode, city, country) and billing email; the invoice language (German or English); the WooCommerce customer ID (the order ID for guests); the order number, order ID, the ID of the checkout attempt and currency; the line items, shipping and fees with name, quantity and net amount, plus any discount; the tax rate and payment term; the email subject and text from the gateway settings, with order number, site name and customer name filled in; and the plugin version.
+* **When a failed order is cleaned up**: if the answer to a checkout request was lost and the order is still failed 15 minutes later (retried once an hour later if Vorgio cannot be reached), the plugin asks Vorgio for the invoices that checkout attempt created, by WooCommerce order ID and the attempt's ID, and cancels each unpaid one it finds. The cancellation carries the Vorgio invoice ID and a reason naming the order number.
 
 Vorgio also calls your shop: it sends the `invoice.*` webhooks to `/wp-json/vorgio/v1/webhook`, signed with your webhook secret.
 
@@ -92,6 +92,12 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 4. The order screen with the Vorgio invoice number, the "View in Vorgio" link and the order notes the webhooks add.
 
 == Changelog ==
+
+= 1.0.2 =
+
+* Fix: the clean-up after a failed order cancels only the invoice of that order's own lost checkout attempt. Earlier versions looked invoices up by WooCommerce order ID alone, so after a shop reset or restore, or with two shops on one Vorgio team, they could cancel invoices of other orders with the same order ID, paid ones included. Each new invoice now carries the ID of its checkout attempt, and the clean-up cancels an invoice only when both IDs match. Invoices created before 1.0.2 do not carry it and are never cancelled by the clean-up.
+* Fix: the clean-up never cancels a paid invoice. If the customer has already paid the invoice of a failed order, an order note asks you to check it in Vorgio and complete or refund the order by hand.
+* Fix: a checkout attempt that started before the update to 1.0.2 and whose answer was lost is no longer cleaned up automatically: its invoice cannot be told apart from those of other orders. The order gets a note asking you to check in Vorgio whether it has an open invoice and to cancel it by hand.
 
 = 1.0.1 =
 
@@ -126,6 +132,10 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.0.2 =
+
+Important fix: the clean-up after a failed order could cancel invoices of other orders with the same order ID, paid ones included. Update now. A failed checkout from before the update gets an order note asking you to check Vorgio by hand.
 
 = 1.0.1 =
 
