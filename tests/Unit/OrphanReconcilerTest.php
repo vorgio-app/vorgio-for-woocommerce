@@ -14,6 +14,9 @@ use Vorgio\WooCommerce\Tests\Stubs\WC_OrderStub;
 const VORGIO_TEST_ORPHAN_ID = '0193f7b0-2c4d-7e1f-8a9b-1c2d3e4f5a6b';
 const VORGIO_TEST_ORPHAN_OPERATION_ID = '0193f7b0-aaaa-7bbb-8ccc-dddddddddddd';
 
+/** The operation id of another attempt, e.g. another shop's order with the same id. */
+const VORGIO_TEST_OTHER_OPERATION_ID = '0193f7b0-eeee-7fff-8000-111111111111';
+
 /**
  * An order as {@see CheckoutHandler} leaves it after an attempt whose answer
  * was lost: `failed`, operation id and payload kept, no invoice id.
@@ -46,7 +49,12 @@ function vorgio_test_listed_invoice(int $orderId, array $extra = []): array
         'is_draft' => false,
         'cancels_invoice_id' => null,
         'amount_total' => 1000,
-        'metadata' => ['wc_order_id' => $orderId, 'wc_order_number' => (string) $orderId, 'source' => 'vorgio-for-woocommerce'],
+        'metadata' => [
+            'wc_order_id' => $orderId,
+            'wc_order_number' => (string) $orderId,
+            'wc_operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID,
+            'source' => 'vorgio-for-woocommerce',
+        ],
     ], $extra);
 }
 
@@ -108,7 +116,7 @@ it('cancels the invoice of the lost attempt and clears the payload and the opera
     expect($history)->toHaveCount(2)
         ->and($list->getMethod())->toBe('GET')
         ->and($list->getUri()->getPath())->toBe('/api/v1/invoices')
-        ->and($query)->toBe(['metadata' => ['wc_order_id' => '700'], 'include' => 'drafts', 'limit' => '100'])
+        ->and($query)->toBe(['metadata' => ['wc_order_id' => '700', 'wc_operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID], 'include' => 'drafts', 'limit' => '100'])
         ->and($cancel->getMethod())->toBe('POST')
         ->and((string) $cancel->getUri())->toBe('https://vorgio.app/api/v1/invoices/'.VORGIO_TEST_ORPHAN_ID.'/cancel')
         ->and(json_decode((string) $cancel->getBody(), true))
@@ -188,12 +196,39 @@ it('cancels no invoice another order or integration owns', function (array $invo
     expect($history)->toHaveCount(1)
         ->and($order->get_meta(CheckoutHandler::META_CHECKOUT_PAYLOAD))->toBe('');
 })->with([
-    'another source' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 704, 'source' => 'other-shop-plugin']]),
-    'no source' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 704]]),
-    'another order id' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 7040, 'source' => 'vorgio-for-woocommerce']]),
+    'another source' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 704, 'wc_operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID, 'source' => 'other-shop-plugin']]),
+    'no source' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 704, 'wc_operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID]]),
+    'another order id' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 7040, 'wc_operation_id' => VORGIO_TEST_ORPHAN_OPERATION_ID, 'source' => 'vorgio-for-woocommerce']]),
+    'another attempt or shop with the same order id' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 704, 'wc_operation_id' => VORGIO_TEST_OTHER_OPERATION_ID, 'source' => 'vorgio-for-woocommerce']]),
+    'no operation id, created before 1.0.2' => fn () => vorgio_test_listed_invoice(704, ['metadata' => ['wc_order_id' => 704, 'source' => 'vorgio-for-woocommerce']]),
     'a draft' => fn () => vorgio_test_listed_invoice(704, ['is_draft' => true]),
     'a Stornorechnung' => fn () => vorgio_test_listed_invoice(704, ['cancels_invoice_id' => '0193f7b0-0000-7000-8000-000000000009']),
 ]);
+
+it('cancels only the invoice of its own attempt when two invoices share the order id', function () {
+    $foreign = '0193f7b0-2c4d-7e1f-8a9b-000000000015';
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_invoice_list([
+            // From another shop (or a restored database) whose order had the same id.
+            vorgio_test_listed_invoice(711, [
+                'id' => $foreign,
+                'number' => 'TEST-2026-12-15',
+                'metadata' => ['wc_order_id' => 711, 'wc_operation_id' => VORGIO_TEST_OTHER_OPERATION_ID, 'source' => 'vorgio-for-woocommerce'],
+            ]),
+            vorgio_test_listed_invoice(711),
+        ]),
+        vorgio_test_storno_created(),
+    ]);
+    $order = vorgio_test_orphan_order(711);
+
+    (new OrphanReconciler())->run(711);
+
+    expect($history)->toHaveCount(2)
+        ->and($history[1]['request']->getUri()->getPath())->toBe('/api/v1/invoices/'.VORGIO_TEST_ORPHAN_ID.'/cancel')
+        ->and($order->get_meta(OrphanReconciler::META_CANCELLED_INVOICE_IDS))->toBe(VORGIO_TEST_ORPHAN_ID)
+        ->and(vorgio_test_note_texts($order))->toContain(VORGIO_TEST_CANCELLED_NOTE)
+        ->and(implode("\n", vorgio_test_note_texts($order)))->not->toContain('TEST-2026-12-15');
+});
 
 it('clears the payload but keeps the operation id when no invoice was created', function () {
     $history = vorgio_test_mock_sdk([vorgio_test_invoice_list([])]);

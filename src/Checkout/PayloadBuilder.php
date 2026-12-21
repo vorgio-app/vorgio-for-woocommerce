@@ -17,7 +17,7 @@ final class PayloadBuilder
 {
     /**
      * @param  array<string, mixed>  $settings  Gateway settings array.
-     * @param  string  $operationId  The order's UUIDv7 operation id; the position ids derive from it.
+     * @param  string  $operationId  The order's UUIDv7 operation id; the position ids derive from it and `metadata.wc_operation_id` carries it.
      * @return array<string, mixed>
      *
      * @throws \DomainException for an order with no single tax rate ({@see self::resolveTaxRate()})
@@ -85,6 +85,10 @@ final class PayloadBuilder
             'wc_order_id' => (int) $order->get_id(),
             'wc_order_number' => (string) $order->get_order_number(),
             'wc_currency' => (string) $order->get_currency(),
+            // Unique per attempt across shops and database restores, unlike
+            // the order id: {@see OrphanReconciler} cancels only invoices
+            // that carry the attempt's own operation id.
+            'wc_operation_id' => $operationId,
             'source' => 'vorgio-for-woocommerce',
             'source_version' => defined('VORGIO_WC_VERSION') ? VORGIO_WC_VERSION : 'dev',
         ];

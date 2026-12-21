@@ -129,6 +129,7 @@ it('forwards required invoice fields plus checkout metadata', function () {
             'wc_order_id' => 203,
             'wc_order_number' => '203',
             'wc_currency' => 'EUR',
+            'wc_operation_id' => VORGIO_TEST_PAYLOAD_OPERATION_ID,
             'source' => 'vorgio-for-woocommerce',
         ]);
 });

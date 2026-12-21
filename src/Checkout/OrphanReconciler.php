@@ -21,9 +21,13 @@ use WC_Order;
  * when it fails an order whose outcome in Vorgio is unknown. The action runs
  * 15 minutes later: if the order is still `failed`, holds no invoice id and
  * still carries the payload of the unknown attempt, it looks up the invoices
- * this plugin created for the order (`metadata.wc_order_id` plus
- * `metadata.source`) and cancels them, so the customer's invoice does not
- * stay open for an order the shop considers failed.
+ * this plugin created for that attempt (`metadata.wc_order_id`,
+ * `metadata.wc_operation_id` and `metadata.source`) and cancels them, so the
+ * customer's invoice does not stay open for an order the shop considers
+ * failed. The order id alone is not enough: it is unique only inside one shop
+ * database, so another shop of the team or a restored database has invoices
+ * under the same id. An invoice without `metadata.wc_operation_id` (created
+ * before 1.0.2) is never cancelled.
  */
 final class OrphanReconciler
 {
@@ -219,19 +223,25 @@ final class OrphanReconciler
     }
 
     /**
-     * The invoices this plugin created for `$order` that this class has not
-     * cancelled yet. The server filters by `metadata.wc_order_id`; the
-     * source check keeps out an invoice another integration of the team
-     * tagged with the same key. A draft cannot be cancelled and a checkout
-     * never creates one; a Stornorechnung carries no order metadata.
+     * The invoices this plugin created for the order's current attempt that
+     * this class has not cancelled yet. The server filters by
+     * `metadata.wc_order_id` and `metadata.wc_operation_id` (all keys must
+     * match); the same checks run here again, so an invoice of another shop
+     * or attempt with the same order id, or one without an operation id, is
+     * never cancelled. The source check keeps out an invoice another
+     * integration of the team tagged with the same keys. A draft cannot be
+     * cancelled and a checkout never creates one; a Stornorechnung carries no
+     * order metadata.
      *
      * @return array<int, array{id: string, number: string}>
      */
     private function orphanedInvoices(VorgioClient $client, WC_Order $order): array
     {
         $orderId = (string) $order->get_id();
+        // The id the stored payload was sent under: {@see isOrphanCandidate()} requires it.
+        $operationId = (string) $order->get_meta(CheckoutHandler::META_OPERATION_ID);
         $response = $client->invoices()->list([
-            'metadata' => ['wc_order_id' => $orderId],
+            'metadata' => ['wc_order_id' => $orderId, 'wc_operation_id' => $operationId],
             'include' => 'drafts',
             'limit' => 100,
         ]);
@@ -248,6 +258,7 @@ final class OrphanReconciler
             if ($id === ''
                 || ($metadata['source'] ?? null) !== self::SOURCE
                 || (string) ($metadata['wc_order_id'] ?? '') !== $orderId
+                || ($metadata['wc_operation_id'] ?? null) !== $operationId
                 || ($invoice['is_draft'] ?? false) === true
                 || ($invoice['cancels_invoice_id'] ?? null) !== null
                 || in_array($id, $cancelled, true)) {
