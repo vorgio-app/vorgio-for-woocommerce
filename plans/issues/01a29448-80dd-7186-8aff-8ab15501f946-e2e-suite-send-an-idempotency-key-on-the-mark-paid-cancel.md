@@ -65,7 +65,7 @@ the orphan cancel in `OrphanReconciler::cancel()`), so the stricter stub must no
 - **Risks:** a plugin POST path without a key would now fail in CI — the inventory says there is none; the guard must not touch `/__stub/*` routes.
 - **Walkthrough:** none
 
-### Step 2 — VorgioBackend sends a fresh Idempotency-Key on every POST; README states the stub rule — ⬜ todo
+### Step 2 — VorgioBackend sends a fresh Idempotency-Key on every POST; README states the stub rule — ✅ done
 
 - **Goal:** `VorgioBackend.headers()` adds a fresh `crypto.randomUUID()` key for POST (D4), so mark-paid and cancel reach vorgio.app; a 403 skips with the ability and issue named (D5); README's e2e section says the stub refuses a POST without a key.
 - **Files:** `tests/e2e/support/backend.ts` — `headers(method)` with the key on POST, `event()` and `api()` pass the method, skip reason; `README.md` — line ~129, the stub's rules.

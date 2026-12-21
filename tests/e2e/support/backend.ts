@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { patchGatewaySettings } from './shop';
@@ -135,10 +136,14 @@ class VorgioBackend implements Backend {
             return { triggered: true };
         }
 
-        const path = `/api/v1/invoices/${encodeURIComponent(invoiceId)}/${kind === 'paid' ? 'mark-paid' : 'cancel'}`;
-        const response = await fetch(`${this.env.baseUrl}${path}`, { method: 'POST', headers: this.headers(), body: '{}' });
+        const action = kind === 'paid' ? 'mark-paid' : 'cancel';
+        const path = `/api/v1/invoices/${encodeURIComponent(invoiceId)}/${action}`;
+        const response = await fetch(`${this.env.baseUrl}${path}`, { method: 'POST', headers: this.headers('POST'), body: '{}' });
         if (response.status === 403) {
-            return { skip: `the test-mode token may not call ${path.replace(invoiceId, '{id}')}; do it in Vorgio by hand` };
+            return {
+                skip: `the .env token lacks the ability invoices:${action} for POST ${path.replace(invoiceId, '{id}')}; `
+                    + 'a test-mode token with it needs vorgio.app issue 01a2930c-8354-7007-a7b2-46061bb98d8c',
+            };
         }
         if (!response.ok) {
             throw new Error(`POST ${path.replace(invoiceId, '{id}')} answered ${response.status}`);
@@ -147,12 +152,25 @@ class VorgioBackend implements Backend {
         return { triggered: true };
     }
 
-    private headers(): Record<string, string> {
-        return { authorization: `Bearer ${this.env.token}`, accept: 'application/json', 'content-type': 'application/json' };
+    /**
+     * The API's headers; a POST also gets a fresh Idempotency-Key, which vorgio.app requires
+     * on every POST (400 without one). New per request, so no two calls replay each other.
+     */
+    private headers(method: string): Record<string, string> {
+        const headers: Record<string, string> = {
+            authorization: `Bearer ${this.env.token}`,
+            accept: 'application/json',
+            'content-type': 'application/json',
+        };
+        if (method.toUpperCase() === 'POST') {
+            headers['idempotency-key'] = randomUUID();
+        }
+
+        return headers;
     }
 
     private async api<T>(method: string, path: string): Promise<T> {
-        return getJson<T>(`${this.env.baseUrl}${path}`, { method, headers: this.headers() });
+        return getJson<T>(`${this.env.baseUrl}${path}`, { method, headers: this.headers(method) });
     }
 
     private static readEnv(): { baseUrl: string; token: string } {

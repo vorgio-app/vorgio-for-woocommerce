@@ -126,7 +126,7 @@ The unit tests run against stubs; the smoke test proves the built ZIP in a real 
 
 `tests/e2e/` automates the nine scenarios above with [Playwright](https://playwright.dev), one spec per scenario (`01-…` to `09-…`, run in that order), plus `00-webhook-signature.spec.ts`, which proves that the plugin accepts only correctly signed webhooks. It drives the shop in ZIP mode through both checkouts and the admin, and checks each scenario's outcome: order status, order notes, transaction id, and the invoices and checkout requests the backend received.
 
-By default it runs against a stub of the Vorgio API (`tests/e2e/stub/server.mjs`, port `8099`, override with `E2E_STUB_PORT`). The stub answers `POST /api/v1/checkouts`, the invoice list and cancel the way the app does (`data` envelope, Bearer auth, the `Idempotency-Key` replay and conflict rules), and sends webhooks only when a spec asks for one. It signs them like the app does, with a webhook secret made up for each run, and the shop checks them with its real verification. No tunnel and no real token are needed:
+By default it runs against a stub of the Vorgio API (`tests/e2e/stub/server.mjs`, port `8099`, override with `E2E_STUB_PORT`). The stub answers `POST /api/v1/checkouts`, the invoice list and cancel the way the app does (`data` envelope, Bearer auth, the `Idempotency-Key` replay and conflict rules), refuses an `/api/v1` POST without an `Idempotency-Key` with `400` as the app does, and sends webhooks only when a spec asks for one. It signs them like the app does, with a webhook secret made up for each run, and the shop checks them with its real verification. No tunnel and no real token are needed:
 
 ```bash
 npm ci && npx playwright install chromium

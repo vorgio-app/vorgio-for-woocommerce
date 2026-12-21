@@ -129,3 +129,74 @@ Goal met: both `/api/v1` POST routes call `refusedWithoutKey` after `bearerOk`; 
 ## Step 1 — approved (2026-12-21)
 
 snagio: ticked
+commit: a544237
+
+## Step 2 — started (2026-12-21)
+
+base_sha: a5442377072777de3acd193a85496807417c951c
+mode: fresh
+dirty: plans/issues/01a29448-80dd-7186-8aff-8ab15501f946-e2e-suite-send-an-idempotency-key-on-the-mark-paid-cancel.log.md
+dirty: plans/issues/01a29448-80dd-7186-8aff-8ab15501f946-e2e-suite-send-an-idempotency-key-on-the-mark-paid-cancel.md
+
+## Step 2 — implemented (2026-12-21)
+
+base_sha: a5442377072777de3acd193a85496807417c951c
+
+### Changed
+- `tests/e2e/support/backend.ts` — `VorgioBackend.headers(method)` adds a fresh `randomUUID()` (`node:crypto`) as `idempotency-key` on POST only, built per call (D4); `event()` passes `'POST'`, `api()` passes its method, so GET stays keyless
+- `tests/e2e/support/backend.ts` — the 403 skip reason names the ability for the path (`invoices:mark-paid` or `invoices:cancel`) and issue `01a2930c-8354-7007-a7b2-46061bb98d8c` instead of "do it by hand" (D5); no token in it
+- `README.md` — the e2e section's stub sentence says the stub refuses an `/api/v1` POST without `Idempotency-Key` with `400`, as the app does
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Verification
+```
+bash .claude/scripts/issue-loop.sh warm-wait; composer stan → [OK] No errors
+```
+npx playwright test tests/e2e/03-invoice-paid.spec.ts tests/e2e/04-invoice-cancelled.spec.ts → 3 passed (1.9m) (backend stub) · tree b843dee41abd728598975d0c629917da7acfdabd
+E2E_TARGET=vorgio npx playwright test tests/e2e/03-invoice-paid.spec.ts tests/e2e/04-invoice-cancelled.spec.ts → not run: no tunnel is running (`pgrep cloudflared` empty; `.env` points at https://vorgio.app with a token set). Per the step's Verify line, the user runs it before the resolve: paid must pass, cancelled pass or skip with the `invoices:cancel` reason, never fail with 400.
+No TypeScript type-check exists in the repo (no tsconfig, no tsc); Playwright transpiled the file for the run above.
+tree: b843dee41abd728598975d0c629917da7acfdabd
+
+### Self-critique
+- Considered the global `crypto.randomUUID()` the plan names; used the `node:crypto` import instead, so it does not depend on the DOM/Node global typing — same function.
+- Header name lower-case `idempotency-key` to match the other keys in the object; HTTP header names are case-insensitive, and fetch sends them lower-case anyway.
+- Least sure: the vorgio.app path is unverified in this step (no tunnel). The stub run proves only that the stub path still works, not that vorgio.app now accepts mark-paid.
+- The `method.toUpperCase()` guard covers a caller passing `'post'`; only `'GET'` and `'POST'` occur today.
+
+### Pressure-test questions for the reviewer
+1. Is the key new per request, not per backend instance? (`headers()` builds a fresh object and calls `randomUUID()` on each call; no field caches it.)
+2. Does the token stay out of every output — skip reason, thrown error message, any log? (Skip reason and error carry only the path with `{id}`; no `console.log` added.)
+3. Does the 403 reason name the right ability for each path (`mark-paid` → `invoices:mark-paid`, `cancel` → `invoices:cancel`)?
+
+## Step 2 — reviewed (2026-12-21)
+
+Verdict: approve
+
+### 🔴 Blocking
+- none
+
+### Fixed in review
+- none
+
+### Fixed alongside
+- none
+
+### Carry forward
+- none
+
+### Checked
+Goal: `headers(method)` adds a fresh `randomUUID()` key on POST only, `event()` passes `'POST'`, `api()` passes its method (only GET callers, lines 120/125), 403 skip names `invoices:${action}` and issue 01a2930c-8354-7007-a7b2-46061bb98d8c, README states the stub's 400 rule (matches `tests/e2e/stub/server.mjs:216-228`) · `npx playwright test tests/e2e/03-invoice-paid.spec.ts tests/e2e/04-invoice-cancelled.spec.ts` → 3 passed (logged, tree match) · `E2E_TARGET=vorgio …` not run (no tunnel) — stays with the user before the resolve, as the Verify line allows · `composer stan` → [OK] No errors · conventions: Non-negotiables (secrets: token never logged or in messages), Tests & hygiene (e2e-only change, no Pest test applies), Static analysis · self-critique claims verified (node:crypto import, lower-case header, toUpperCase guard) · walkthrough n/a (none)
+
+### Answers to the pressure-test questions
+1. Per request: `headers()` builds a new object and calls `randomUUID()` on every call (`tests/e2e/support/backend.ts:159-169`); no field holds a key, and each `fetch` calls `this.headers(...)` inline (lines 141, 173).
+2. Yes: the skip reason (line 144) and the thrown errors (line 148, and `getJson` line 58) carry only method, path with `{id}` and status; no `console` call exists in the file; headers are passed only to `fetch`.
+3. Yes: `action` is `'mark-paid'` for `kind === 'paid'`, else `'cancel'`, and the reason interpolates `invoices:${action}` from the same variable that builds the path, so path and ability cannot drift.
+
+## Step 2 — approved (2026-12-21)
+
+snagio: ticked
