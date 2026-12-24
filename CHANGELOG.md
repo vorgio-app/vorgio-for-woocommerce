@@ -8,6 +8,8 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-24
+
 ### Removed
 
 - The setting "Sender name override". It never had an effect: Vorgio sends the invoice email under the name of your Vorgio team.

@@ -3,7 +3,7 @@ Contributors: vorgio
 Tags: woocommerce, invoice, e-rechnung, xrechnung, zugferd
 Requires at least: 6.4
 Tested up to: 7.2
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 Requires PHP: 8.2
 WC requires at least: 8.0
 WC tested up to: 11.3
@@ -93,6 +93,12 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 
 == Changelog ==
 
+= 1.0.3 =
+
+* Removed: the setting "Sender name override". It never had an effect: Vorgio sends the invoice email under the name of your Vorgio team.
+* Fix: the API token tooltip names the preset that exists in Vorgio, "Shop checkout (one-shot)", and the webhook secret tooltip says how to get a new secret when the old one is lost.
+* Fix: the descriptions of "Default invoice language" and "Debug logging" say what the settings do: the language also applies to customers whose language is neither German nor English, and the log gets successful checkouts and ignored webhooks, not every API request.
+
 = 1.0.2 =
 
 * Fix: the clean-up after a failed order cancels only the invoice of that order's own lost checkout attempt. Earlier versions looked invoices up by WooCommerce order ID alone, so after a shop reset or restore, or with two shops on one Vorgio team, they could cancel invoices of other orders with the same order ID, paid ones included. Each new invoice now carries the ID of its checkout attempt, and the clean-up cancels an invoice only when both IDs match. Invoices created before 1.0.2 do not carry it and are never cancelled by the clean-up.
@@ -133,6 +139,10 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.0.3 =
+
+Corrects the settings page: the "Sender name override" field, which never had an effect, is gone. No change to checkouts, invoices or webhooks.
 
 = 1.0.2 =
 
