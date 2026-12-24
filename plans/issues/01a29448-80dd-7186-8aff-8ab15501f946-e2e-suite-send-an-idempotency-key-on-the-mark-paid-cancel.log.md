@@ -200,3 +200,63 @@ Goal: `headers(method)` adds a fresh `randomUUID()` key on POST only, `event()` 
 ## Step 2 — approved (2026-12-21)
 
 snagio: ticked
+commit: 5e19c54
+
+## Browser test (2026-12-21)
+
+- **Result:** SKIPPED — test tooling only (e2e stub, VorgioBackend, spec, README); no plugin or browser-visible change. The user chose to skip.
+
+## Reconciliation (2026-12-21)
+
+- Version bump, `readme.txt` changelog, app docs page, `composer build`: skipped — no plugin code, dependency or shipped file changed (test suite + README only; D6).
+- README.md: updated in Step 2 (stub's Idempotency-Key rule).
+- Static analysis: `composer stan` → `[OK] No errors`.
+- Deploy tasks: none — `deploy-tasks.sh suspects` printed `none`; nothing happens at release.
+
+## Issue snapshot (2026-12-23)
+
+- **Id:** `01a29448-80dd-7186-8aff-8ab15501f946`
+- **Type:** bugfix
+- **Group:** SDKs & Integrations
+- **Status:** in_progress
+- **Title:** e2e suite: send an Idempotency-Key on the mark-paid/cancel calls so E2E_TARGET=vorgio works, and make the stub require it
+
+## What happens
+Run against vorgio.app (`E2E_TARGET=vorgio`), the e2e suite's "invoice paid" and "invoice cancelled" scenarios fail. `VorgioBackend.event()` in `tests/e2e/support/backend.ts` (around line 133–139) POSTs to `/api/v1/invoices/{id}/mark-paid` or `/api/v1/invoices/{id}/cancel` without an `Idempotency-Key` header. vorgio.app answers:
+
+`400 Idempotency-Key header is required for POST requests.`
+
+So the paid/cancel scenarios throw before any webhook reaches the shop. Found on 2026-12-20 by the browser test of `01a2644f-6a6f-71b7-a03b-88cebfe6f589`, which called `mark-paid` through the test token by hand. The suite itself has never run in vorgio mode.
+
+The stub target (the default and the only one CI runs) is not affected. That's also why the gap went unnoticed: `tests/e2e/stub/server.mjs` accepts a POST with no `Idempotency-Key` (it reads `req.headers['idempotency-key'] ?? ''` around line 240 and only uses a non-empty key for replay), while vorgio.app requires one.
+
+## What should happen
+Every POST the suite sends to the Vorgio API carries a fresh `Idempotency-Key` (e.g. `crypto.randomUUID()`), the same way the plugin's own client does. The stub refuses a POST without one with the same 400 as vorgio.app, so the stub cannot drift from the real API on this point again.
+
+## Reproduction
+1. Shop up in ZIP mode (`bin/wp-env.sh up` with `VORGIO_WC_PLUGIN_ZIP`), `.env` pointing at vorgio.app test mode, the cloudflared tunnel registered as the test webhook (see README "Smoke test before a release").
+2. `E2E_TARGET=vorgio npm run test:e2e` (or one paid/cancel spec by name).
+3. → The paid spec (scenario 3) fails at `VorgioBackend.event(…, 'paid')` with the 400 above. The cancel spec (scenario 4) would fail the same way, and additionally needs a token with `invoices:cancel`, which production lacks until `01a2930c-8354-7007-a7b2-46061bb98d8c` is deployed.
+
+## Environment
+- Files: `tests/e2e/support/backend.ts` (`VorgioBackend.event()`, `headers()`), `tests/e2e/stub/server.mjs` (POST handling around lines 240–275)
+- Target: `E2E_TARGET=vorgio` only. The default stub target and the CI `e2e` job in `.github/workflows/ci.yml` pass today.
+- API: vorgio.app routes with the `api.idempotency` middleware (`mark-paid`, `cancel`, `checkouts`, …)
+
+## Acceptance criteria
+- [ ] `VorgioBackend` sends a fresh `Idempotency-Key` on every POST (mark-paid, cancel and any other).
+- [ ] The stub answers a POST without `Idempotency-Key` with `400` and the detail "Idempotency-Key header is required for POST requests.", and a spec (e.g. in `tests/e2e/00-webhook-signature.spec.ts` or a new one) pins that.
+- [ ] The whole suite still passes against the stub (`npm run test:e2e`), and the CI `e2e` job stays green.
+- [ ] Against vorgio.app test mode, the paid scenario passes (`E2E_TARGET=vorgio`, one spec named). The cancel scenario passes once a token with `invoices:cancel` exists (after `01a2930c-8354-7007-a7b2-46061bb98d8c`); until then it is skipped with that reason, not failed.
+- [ ] No real token or secret appears in the repo, in argv or in CI logs.
+
+## Full suite (2026-12-23)
+
+- **Result:** GREEN — `composer test`, run by the user (result line not pasted)
+
+## vorgio.app run (2026-12-24)
+
+- **Result:** PASSED — run by the user against vorgio.app test mode, shop in ZIP mode (1.0.2), cloudflared tunnel.
+- First run, `03-invoice-paid` + `04-invoice-cancelled`: 2 passed, 1 failed. Mark-paid and cancel were accepted (no 400, no skip). The failure was setup: the team is a Kleinunternehmer team, so the invoice total was 19.99 EUR and the order total 23.79 EUR, and the plugin keeps such an order on hold after `invoice.sent`.
+- Second run, `03-invoice-paid`, with WooCommerce taxes off and the fallback tax rate at 0 in the local shop: 2 passed (39.1s).
+- The cancelled spec passed in the first run, so the token already has the cancel ability.
