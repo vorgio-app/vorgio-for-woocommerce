@@ -14,7 +14,7 @@ use WC_Payment_Gateway;
 /**
  * "Pay by invoice (Vorgio)" — a WC_Payment_Gateway that collects merchant
  * configuration (token, webhook secret, fulfilment trigger, default
- * language, optional sender override) and issues the Vorgio invoice in
+ * language, payment terms) and issues the Vorgio invoice in
  * {@see self::process_payment()} through {@see CheckoutHandler}.
  */
 class Gateway extends WC_Payment_Gateway
@@ -91,7 +91,7 @@ class Gateway extends WC_Payment_Gateway
             'api_token' => [
                 'title' => __('Vorgio API token', 'vorgio-for-woocommerce'),
                 'type' => 'password',
-                'description' => __('Create a token in Vorgio with the Payment-provider integration preset (act_…).', 'vorgio-for-woocommerce'),
+                'description' => __('Create a token (act_…) on the API tokens page of your Vorgio team with the preset "Shop checkout (one-shot)".', 'vorgio-for-woocommerce'),
                 'default' => '',
                 // A browser must not autofill a saved login password into the empty field.
                 'custom_attributes' => ['autocomplete' => 'new-password'],
@@ -107,7 +107,7 @@ class Gateway extends WC_Payment_Gateway
             'webhook_secret' => [
                 'title' => __('Webhook secret', 'vorgio-for-woocommerce'),
                 'type' => 'password',
-                'description' => __('The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later.', 'vorgio-for-woocommerce'),
+                'description' => __('The signing secret of your webhook endpoint. Vorgio shows it only once. If you no longer have it, choose "Rotate secret" for the endpoint in Vorgio and paste the new secret here.', 'vorgio-for-woocommerce'),
                 'default' => '',
                 // A browser must not autofill a saved login password into the empty field.
                 'custom_attributes' => ['autocomplete' => 'new-password'],
@@ -138,20 +138,13 @@ class Gateway extends WC_Payment_Gateway
             'default_language' => [
                 'title' => __('Default invoice language', 'vorgio-for-woocommerce'),
                 'type' => 'select',
-                'description' => __('Used when WooCommerce does not provide a customer locale.', 'vorgio-for-woocommerce'),
+                'description' => __('Used when the order carries neither German nor English as the customer language.', 'vorgio-for-woocommerce'),
                 'default' => 'de',
                 'desc_tip' => true,
                 'options' => [
                     'de' => __('German', 'vorgio-for-woocommerce'),
                     'en' => __('English', 'vorgio-for-woocommerce'),
                 ],
-            ],
-            'sender_override' => [
-                'title' => __('Sender name override', 'vorgio-for-woocommerce'),
-                'type' => 'text',
-                'description' => __('Optional. Overrides the default sender name on the customer-facing email.', 'vorgio-for-woocommerce'),
-                'default' => '',
-                'desc_tip' => true,
             ],
             'due_offset_days' => [
                 'title' => __('Payment terms (days)', 'vorgio-for-woocommerce'),
@@ -187,7 +180,7 @@ class Gateway extends WC_Payment_Gateway
             'debug_logging' => [
                 'title' => __('Debug logging', 'vorgio-for-woocommerce'),
                 'type' => 'checkbox',
-                'label' => __('Log API requests + webhook deliveries to the WooCommerce log.', 'vorgio-for-woocommerce'),
+                'label' => __('Also log successful checkouts and ignored webhooks to the WooCommerce log. Errors are always logged.', 'vorgio-for-woocommerce'),
                 'default' => 'no',
             ],
         ];

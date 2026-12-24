@@ -8,6 +8,15 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 
 ## [Unreleased]
 
+### Removed
+
+- The setting "Sender name override". It never had an effect: Vorgio sends the invoice email under the name of your Vorgio team.
+
+### Fixed
+
+- The API token tooltip names the preset that exists in Vorgio, "Shop checkout (one-shot)", and the webhook secret tooltip says how to get a new secret when the old one is lost.
+- The descriptions of "Default invoice language" and "Debug logging" say what the settings do: the language also applies to customers whose language is neither German nor English, and the log gets successful checkouts and ignored webhooks, not every API request.
+
 ## [1.0.2] - 2026-12-21
 
 ### Fixed

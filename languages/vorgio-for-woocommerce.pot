@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-21T10:17:45+00:00\n"
+"POT-Creation-Date: 2026-12-24T12:56:35+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -116,7 +116,7 @@ msgid "The Vorgio invoice total is %1$s %3$s, but the order total is %2$s %3$s. 
 msgstr ""
 
 #: src/Checkout/CheckoutHandler.php:372
-#: src/Gateway.php:165
+#: src/Gateway.php:158
 msgid "Fallback tax rate (%)"
 msgstr ""
 
@@ -217,7 +217,7 @@ msgid "Customer"
 msgstr ""
 
 #: src/Checkout/PayloadBuilder.php:75
-#: src/Gateway.php:176
+#: src/Gateway.php:169
 msgid "Your invoice for order {order_number}"
 msgstr ""
 
@@ -266,7 +266,7 @@ msgid "Vorgio API token"
 msgstr ""
 
 #: src/Gateway.php:94
-msgid "Create a token in Vorgio with the Payment-provider integration preset (act_…)."
+msgid "Create a token (act_…) on the API tokens page of your Vorgio team with the preset \"Shop checkout (one-shot)\"."
 msgstr ""
 
 #: src/Gateway.php:101
@@ -282,7 +282,7 @@ msgid "Webhook secret"
 msgstr ""
 
 #: src/Gateway.php:110
-msgid "The secret shown once when you registered the webhook in Vorgio. Store it carefully — it cannot be retrieved later."
+msgid "The signing secret of your webhook endpoint. Vorgio shows it only once. If you no longer have it, choose \"Rotate secret\" for the endpoint in Vorgio and paste the new secret here."
 msgstr ""
 
 #: src/Gateway.php:117
@@ -322,7 +322,7 @@ msgid "Default invoice language"
 msgstr ""
 
 #: src/Gateway.php:141
-msgid "Used when WooCommerce does not provide a customer locale."
+msgid "Used when the order carries neither German nor English as the customer language."
 msgstr ""
 
 #: src/Gateway.php:145
@@ -334,42 +334,34 @@ msgid "English"
 msgstr ""
 
 #: src/Gateway.php:150
-msgid "Sender name override"
-msgstr ""
-
-#: src/Gateway.php:152
-msgid "Optional. Overrides the default sender name on the customer-facing email."
-msgstr ""
-
-#: src/Gateway.php:157
 msgid "Payment terms (days)"
 msgstr ""
 
-#: src/Gateway.php:159
+#: src/Gateway.php:152
 msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
 msgstr ""
 
-#: src/Gateway.php:167
+#: src/Gateway.php:160
 msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
 msgstr ""
 
-#: src/Gateway.php:173
+#: src/Gateway.php:166
 msgid "Email subject"
 msgstr ""
 
-#: src/Gateway.php:175
+#: src/Gateway.php:168
 msgid "Available placeholders: {order_number}, {site_name}."
 msgstr ""
 
-#: src/Gateway.php:180
+#: src/Gateway.php:173
 msgid "Email body"
 msgstr ""
 
-#: src/Gateway.php:182
+#: src/Gateway.php:175
 msgid "Available placeholders: {order_number}, {site_name}, {customer_name}."
 msgstr ""
 
-#: src/Gateway.php:183
+#: src/Gateway.php:176
 msgid ""
 "Hello {customer_name},\n"
 "\n"
@@ -379,19 +371,19 @@ msgid ""
 "{site_name}"
 msgstr ""
 
-#: src/Gateway.php:188
+#: src/Gateway.php:181
 msgid "Debug logging"
 msgstr ""
 
-#: src/Gateway.php:190
-msgid "Log API requests + webhook deliveries to the WooCommerce log."
+#: src/Gateway.php:183
+msgid "Also log successful checkouts and ignored webhooks to the WooCommerce log. Errors are always logged."
 msgstr ""
 
-#: src/Gateway.php:211
+#: src/Gateway.php:204
 msgid "Stored — leave empty to keep"
 msgstr ""
 
-#: src/Gateway.php:262
+#: src/Gateway.php:255
 msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
 msgstr ""
 

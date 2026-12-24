@@ -6,18 +6,32 @@ use Vorgio\WooCommerce\Checkout\CheckoutHandler;
 use Vorgio\WooCommerce\Gateway;
 use Vorgio\WooCommerce\Plugin;
 
-it('exposes the expected form-field keys', function () {
-    $gateway = new Gateway();
+it('exposes exactly the settings the plugin reads', function () {
+    expect(array_keys((new Gateway())->form_fields))->toBe([
+        'enabled',
+        'title',
+        'description',
+        'api_token',
+        'api_base_url',
+        'webhook_secret',
+        'fulfilment_trigger',
+        'order_status_after_trigger',
+        'default_language',
+        'due_offset_days',
+        'tax_rate',
+        'email_subject_template',
+        'email_body_template',
+        'debug_logging',
+    ]);
+});
 
-    $keys = array_keys($gateway->form_fields);
+it('describes the settings the way Vorgio and the plugin behave', function () {
+    $fields = (new Gateway())->form_fields;
 
-    expect($keys)->toContain('enabled')
-        ->and($keys)->toContain('api_token')
-        ->and($keys)->toContain('webhook_secret')
-        ->and($keys)->toContain('fulfilment_trigger')
-        ->and($keys)->toContain('default_language')
-        ->and($keys)->toContain('due_offset_days')
-        ->and($keys)->toContain('tax_rate');
+    expect($fields['api_token']['description'])->toBe('Create a token (act_…) on the API tokens page of your Vorgio team with the preset "Shop checkout (one-shot)".')
+        ->and($fields['webhook_secret']['description'])->toBe('The signing secret of your webhook endpoint. Vorgio shows it only once. If you no longer have it, choose "Rotate secret" for the endpoint in Vorgio and paste the new secret here.')
+        ->and($fields['default_language']['description'])->toBe('Used when the order carries neither German nor English as the customer language.')
+        ->and($fields['debug_logging']['label'])->toBe('Also log successful checkouts and ignored webhooks to the WooCommerce log. Errors are always logged.');
 });
 
 it('defaults the vorgio base url to https://vorgio.app', function () {
