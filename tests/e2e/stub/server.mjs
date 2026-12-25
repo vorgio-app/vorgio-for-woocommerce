@@ -72,12 +72,13 @@ function invoiceResource(fields) {
         url: null,
         is_draft: false,
         subject: fields.subject ?? null,
-        positions: fields.positions,
+        positions: fields.positions.map((p) => ({ ...p, tax_rate: p.tax_rate ?? null })),
         tax_rate: fields.tax_rate,
         vat_exempt: false,
         vat_treatment: 'domestic',
         amount_net: fields.amount_net,
         tax_amount: fields.tax_amount,
+        tax_breakdown: fields.tax_breakdown,
         amount_total: fields.amount_net + fields.tax_amount,
         billing_date: today(),
         due_offset_days: fields.due_offset_days ?? 14,
@@ -97,11 +98,34 @@ function withUrl(invoice) {
     return invoice;
 }
 
-/** The app's arithmetic: net = Σ position amounts, tax = round(net × rate / 100). */
-function totals(positions, taxRate) {
-    const net = positions.reduce((sum, p) => sum + p.amount_cents, 0);
+/** Net and tax per rate, highest first; a position without its own rate is taxed at the invoice's. */
+function taxBreakdown(positions, taxRate) {
+    const nets = new Map();
+    for (const { amount_cents, tax_rate } of positions) {
+        const rate = tax_rate ?? taxRate;
+        nets.set(rate, (nets.get(rate) ?? 0) + amount_cents);
+    }
 
-    return { amount_net: net, tax_amount: Math.round(net * (taxRate / 100)) };
+    return [...nets]
+        .sort(([a], [b]) => b - a)
+        .map(([rate, net]) => ({ rate, net, tax: Math.round(net * (rate / 100)) }));
+}
+
+/** The app's arithmetic: net = Σ position amounts, tax = Σ round(net × rate / 100) per rate. */
+function totals(positions, taxRate) {
+    const tax_breakdown = taxBreakdown(positions, taxRate);
+
+    return {
+        amount_net: tax_breakdown.reduce((sum, { net }) => sum + net, 0),
+        tax_amount: tax_breakdown.reduce((sum, { tax }) => sum + tax, 0),
+        tax_breakdown,
+    };
+}
+
+/** Whether the app takes `rate` as a position's own rate: 0 to 100 with at most two decimals, or none. */
+function isPositionRate(rate) {
+    return rate === undefined || rate === null
+        || (typeof rate === 'number' && rate >= 0 && rate <= 100 && Number(rate.toFixed(2)) === rate);
 }
 
 function validationErrors(body) {
@@ -120,7 +144,13 @@ function validationErrors(body) {
             if (!Number.isInteger(p?.amount_cents)) {
                 errors[`invoice.positions.${i}.amount_cents`] = ['The amount_cents field must be an integer.'];
             }
+            if (!isPositionRate(p?.tax_rate)) {
+                errors[`invoice.positions.${i}.tax_rate`] = ['The tax_rate field must have 0-2 decimal places.'];
+            }
         });
+        if (Object.keys(errors).length === 0 && taxBreakdown(invoice.positions, invoice.tax_rate).some(({ net }) => net < 0)) {
+            errors['invoice.positions'] = ['The positions at one tax rate must not add up to a negative amount.'];
+        }
     }
 
     return errors;
@@ -132,7 +162,7 @@ function createCheckout(body) {
         return { status: 422, body: { message: 'The given data was invalid.', errors } };
     }
 
-    const { amount_net, tax_amount } = totals(body.invoice.positions, body.invoice.tax_rate);
+    const { amount_net, tax_amount, tax_breakdown } = totals(body.invoice.positions, body.invoice.tax_rate);
     const invoice = withUrl(invoiceResource({
         client_id: `cli_${createHash('sha256').update(body.client.external_id).digest('hex').slice(0, 12)}`,
         subject: body.invoice.subject,
@@ -141,6 +171,7 @@ function createCheckout(body) {
         due_offset_days: body.invoice.due_offset_days,
         amount_net,
         tax_amount,
+        tax_breakdown,
         metadata: body.metadata ?? null,
     }));
     invoices.set(invoice.id, invoice);
@@ -161,6 +192,7 @@ function cancelInvoice(invoice) {
         tax_rate: invoice.tax_rate,
         amount_net: -invoice.amount_net,
         tax_amount: -invoice.tax_amount,
+        tax_breakdown: invoice.tax_breakdown.map(({ rate, net, tax }) => ({ rate, net: -net, tax: -tax })),
         cancels_invoice_id: invoice.id,
         metadata: null,
     }));

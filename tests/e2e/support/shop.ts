@@ -68,6 +68,41 @@ export function productIds(...skus: string[]): number[] {
     return wpEvalJson<number[]>('echo wp_json_encode(array_map("wc_get_product_id_by_sku", $input));', skus);
 }
 
+/** A percentage coupon and a flat rate for Germany, created for one spec. */
+export interface CouponAndShipping {
+    couponCode: string;
+    couponId: number;
+    zoneId: number;
+}
+
+/** Creates a coupon over `percent` % and a taxable flat rate of `cost`; undo with {@see removeCouponAndShipping()}. */
+export function createCouponAndShipping(percent: number, cost: string): CouponAndShipping {
+    return wpEvalJson<CouponAndShipping>(`
+        $coupon = new WC_Coupon();
+        $coupon->set_code('e2e-' . strtolower(wp_generate_password(8, false)));
+        $coupon->set_discount_type('percent');
+        $coupon->set_amount((string) $input['percent']);
+        $coupon->save();
+        $zone = new WC_Shipping_Zone();
+        $zone->set_zone_name('E2E Germany');
+        $zone->add_location('DE', 'country');
+        $zone->save();
+        $method = $zone->add_shipping_method('flat_rate');
+        update_option("woocommerce_flat_rate_{$method}_settings", ['title' => 'Flat rate', 'tax_status' => 'taxable', 'cost' => $input['cost']]);
+        WC_Cache_Helper::get_transient_version('shipping', true);
+        echo wp_json_encode(['couponCode' => $coupon->get_code(), 'couponId' => $coupon->get_id(), 'zoneId' => $zone->get_id()]);
+    `, { percent, cost });
+}
+
+export function removeCouponAndShipping(fixture: CouponAndShipping): void {
+    wpEvalJson<boolean>(`
+        (new WC_Coupon((int) $input['couponId']))->delete(true);
+        WC_Shipping_Zones::delete_zone((int) $input['zoneId']);
+        WC_Cache_Helper::get_transient_version('shipping', true);
+        echo 'true';
+    `, fixture);
+}
+
 /** Merges `patch` into the gateway settings. Never pass a real token or secret: values travel in argv. */
 export function patchGatewaySettings(patch: Record<string, string>): void {
     wpEvalJson<boolean>(`

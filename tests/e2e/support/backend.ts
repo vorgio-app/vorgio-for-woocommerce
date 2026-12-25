@@ -10,6 +10,10 @@ export interface Invoice {
     number: string;
     amount_total: number;
     tax_rate: number;
+    /** `tax_rate` is the position's own rate, null when it is taxed at the invoice's. */
+    positions: { amount_cents: number; tax_rate: number | null }[];
+    /** Net and tax in cents per rate, highest rate first. */
+    tax_breakdown: { rate: number; net: number; tax: number }[];
     metadata: Record<string, unknown> | null;
     cancels_invoice_id: string | null;
     created_at: string;
