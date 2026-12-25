@@ -40,7 +40,8 @@ test('HPOS off: both checkouts invoice, the panel shows on the legacy order scre
 
     for (const orderId of [classic.orderId, blockOrderId]) {
         const state = orderState(orderId);
-        expect(state.status).toBe('on-hold');
+        // Vorgio sends invoice.sent by itself, which may already have moved the order on.
+        expect(backend.controlsWebhooks ? ['on-hold'] : ['on-hold', 'processing']).toContain(state.status);
         expect((await backend.invoicesFor(orderId)).map((i) => i.id)).toEqual([state.invoiceId]);
     }
 
