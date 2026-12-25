@@ -53,6 +53,23 @@ if (! function_exists('get_option')) {
     }
 }
 
+if (! function_exists('wc_date_format')) {
+    function wc_date_format(): string
+    {
+        return (string) get_option('date_format', 'F j, Y');
+    }
+}
+
+if (! function_exists('wp_date')) {
+    /** Without WordPress's translation of month names. */
+    function wp_date(string $format, ?int $timestamp = null, ?DateTimeZone $timezone = null)
+    {
+        return (new DateTimeImmutable('@'.($timestamp ?? time())))
+            ->setTimezone($timezone ?? new DateTimeZone((string) get_option('timezone_string', 'UTC')))
+            ->format($format);
+    }
+}
+
 if (! function_exists('update_option')) {
     function update_option(string $name, $value): bool
     {

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Vorgio\WooCommerce\Webhook;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Vorgio\Exception\VorgioSignatureException;
 use Vorgio\WebhookEvent;
 use Vorgio\Webhooks;
@@ -489,10 +491,10 @@ final class WebhookController
 
         $note = is_string($payBy) && $payBy !== ''
             ? sprintf(
-                /* translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, e.g. 2027-01-15 */
+                /* translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, in the site's date format */
                 __('Vorgio sent a payment reminder for invoice %1$s, payable by %2$s.', 'vorgio-for-woocommerce'),
                 $this->invoiceLabel($event),
-                $payBy,
+                self::localDate($payBy),
             )
             : sprintf(
                 /* translators: %s: Vorgio invoice number */
@@ -502,6 +504,24 @@ final class WebhookController
 
         $order->add_order_note($note);
         $order->save();
+    }
+
+    /**
+     * A `Y-m-d` calendar date in the site's date format and language. Read and
+     * written in UTC, so the site's timezone never moves it to another day. A
+     * value in any other shape is returned as it came.
+     */
+    private static function localDate(string $date): string
+    {
+        $utc = new DateTimeZone('UTC');
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date, $utc);
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
+            return $date;
+        }
+
+        $formatted = wp_date(wc_date_format(), $parsed->getTimestamp(), $utc);
+
+        return is_string($formatted) && $formatted !== '' ? $formatted : $date;
     }
 
     /**

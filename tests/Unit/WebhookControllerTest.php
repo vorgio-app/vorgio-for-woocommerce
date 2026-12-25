@@ -908,9 +908,35 @@ it('notes invoice.reminder_sent with the date it asks payment by', function () {
     expect($response->get_status())->toBe(200)
         ->and($order->get_status())->toBe('on-hold')
         ->and($order->is_paid())->toBeFalse()
-        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio sent a payment reminder for invoice 2026-0360, payable by 2026-06-01.']])
+        ->and($order->get_notes())->toBe([['type' => 'note', 'fn' => 'Vorgio sent a payment reminder for invoice 2026-0360, payable by June 1, 2026.']])
         ->and($order->get_meta(CheckoutHandler::META_INVOICE_URL))->toBe('')
         ->and(vorgio_test_recorded_event_ids($order))->toBe(['evt_test_invoice.reminder_sent']);
+});
+
+it('writes the reminder date in the date format of the site, on the same day in every timezone', function (string $timezone) {
+    $order = vorgio_test_make_order(362);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+    update_option('date_format', 'd.m.Y');
+    update_option('timezone_string', $timezone);
+
+    (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_reminder_payload(362, 'inv_362', '2026-0362', '2027-01-15')),
+    );
+
+    expect($order->get_notes()[0]['fn'])->toBe('Vorgio sent a payment reminder for invoice 2026-0362, payable by 15.01.2027.');
+})->with(['Europe/Berlin', 'America/Los_Angeles', 'Pacific/Auckland']);
+
+it('keeps a reminder date it cannot read as it came', function () {
+    $order = vorgio_test_make_order(363);
+
+    vorgio_test_set_settings(['webhook_secret' => SECRET]);
+
+    (new WebhookController())->handle(
+        vorgio_test_webhook_request(vorgio_test_reminder_payload(363, 'inv_363', '2026-0363', '2027-02-31')),
+    );
+
+    expect($order->get_notes()[0]['fn'])->toBe('Vorgio sent a payment reminder for invoice 2026-0363, payable by 2027-02-31.');
 });
 
 it('notes invoice.reminder_sent without a date when the reminder carries none', function (?string $payBy) {
