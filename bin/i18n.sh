@@ -3,15 +3,17 @@
 # Translations in languages/.
 #
 #   bin/i18n.sh          extract the strings into vorgio-for-woocommerce.pot, merge them
-#                        into the de_DE .po, write the de_DE_formal copy of it and
-#                        compile both .mo files
+#                        into the de_DE .po, write its copies for the other German
+#                        locales and compile every .mo file
 #   bin/i18n.sh --check  change nothing; fail when the .pot is stale, a de_DE entry is
-#                        untranslated or fuzzy or drops a placeholder, or the
-#                        de_DE_formal pair or a .mo does not match the de_DE .po
+#                        untranslated or fuzzy or drops a placeholder, or a copy
+#                        or a .mo does not match the de_DE .po
 #
 # German is written in formal "Sie" once, in the de_DE .po. WordPress has no locale
-# fallback, so the de_DE_formal pair is a generated copy that only names its own
-# locale; edit the de_DE .po and run this script, never the copy.
+# fallback: a shop set to German (Austria) or German (Switzerland) would show English.
+# So every other German locale of WordPress gets a generated copy that names its own
+# locale; the Swiss ones also write "ss" for "ß". Edit the de_DE .po and run this
+# script, never a copy.
 #
 # Runs wp-cli's i18n commands. A `wp` on PATH is used when it is exactly the pinned
 # version; otherwise the pinned phar is fetched into .cache/ (gitignored) and its
@@ -31,7 +33,8 @@ DOMAIN="vorgio-for-woocommerce"
 LANG_DIR="languages"
 POT="$LANG_DIR/$DOMAIN.pot"
 PO="$LANG_DIR/$DOMAIN-de_DE.po"
-FORMAL_PO="$LANG_DIR/$DOMAIN-de_DE_formal.po"
+# The other German locales WordPress offers; build/build.sh requires their .mo files.
+COPY_LOCALES=(de_DE_formal de_AT de_CH de_CH_informal)
 
 # Everything that is not shipped plugin source. dist/ and build/output/ hold copies
 # of src/ and would add their paths to every entry.
@@ -87,11 +90,16 @@ make_pot() {
     wp_i18n make-pot . "$1" --domain="$DOMAIN" --exclude="$EXCLUDE"
 }
 
-# The de_DE .po with its Language header naming de_DE_formal.
-write_formal() {
-    sed 's/^"Language: de_DE\\n"$/"Language: de_DE_formal\\n"/' "$1" >"$2"
-    if ! grep -qxF '"Language: de_DE_formal\n"' "$2"; then
-        echo "$1 has no \"Language: de_DE\" header to turn into de_DE_formal." >&2
+# write_copy <de_DE .po> <locale> <target>: the .po with its Language header naming
+# <locale>, for the Swiss locales with "ss" instead of "ß".
+write_copy() {
+    local spelling=""
+    case "$2" in
+        de_CH*) spelling='s/ß/ss/g' ;;
+    esac
+    sed -e 's/^"Language: de_DE\\n"$/"Language: '"$2"'\\n"/' -e "$spelling" "$1" >"$3"
+    if ! grep -qxF "\"Language: $2\\n\"" "$3"; then
+        echo "$1 has no \"Language: de_DE\" header to turn into $2." >&2
         exit 1
     fi
 }
@@ -121,7 +129,9 @@ if ! $CHECK; then
     cp "$PO" "$TMP/new.po"
     wp_i18n update-po "$POT" "$TMP/new.po"
     replace_if_changed "$TMP/new.po" "$PO"
-    write_formal "$PO" "$FORMAL_PO"
+    for locale in "${COPY_LOCALES[@]}"; do
+        write_copy "$PO" "$locale" "$LANG_DIR/$DOMAIN-$locale.po"
+    done
     wp_i18n make-mo "$LANG_DIR"
     echo "==> Updated $LANG_DIR/. Translate any new entry in $PO (formal \"Sie\"), then run bin/i18n.sh again."
 fi
@@ -144,13 +154,18 @@ if ! diff -u <(stable "$PO") <(stable "$TMP/merged.po") >"$TMP/po.diff"; then
     FAILED=true
 fi
 
-write_formal "$PO" "$TMP/formal.po"
-if ! cmp -s "$FORMAL_PO" "$TMP/formal.po"; then
-    echo "$FORMAL_PO is not the generated copy of $PO; run bin/i18n.sh." >&2
-    FAILED=true
-fi
+PO_FILES=("$PO")
+for locale in "${COPY_LOCALES[@]}"; do
+    copy="$LANG_DIR/$DOMAIN-$locale.po"
+    PO_FILES+=("$copy")
+    write_copy "$PO" "$locale" "$TMP/copy.po"
+    if ! cmp -s "$copy" "$TMP/copy.po"; then
+        echo "$copy is not the generated copy of $PO; run bin/i18n.sh." >&2
+        FAILED=true
+    fi
+done
 
-for po in "$PO" "$FORMAL_PO"; do
+for po in "${PO_FILES[@]}"; do
     mo="${po%.po}.mo"
     wp_i18n make-mo "$po" "$TMP/$(basename "$mo")"
     if ! cmp -s "$mo" "$TMP/$(basename "$mo")"; then
@@ -237,4 +252,4 @@ if $FAILED; then
     exit 1
 fi
 
-echo "==> $LANG_DIR/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), de_DE_formal and .mo files match."
+echo "==> $LANG_DIR/ is current: .pot up to date, de_DE complete (0 untranslated, 0 fuzzy), the copies (${COPY_LOCALES[*]}) and .mo files match."

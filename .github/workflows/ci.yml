@@ -82,8 +82,8 @@ jobs:
           coverage: none
 
       # Fetches the pinned wp-cli phar and fails on a stale .pot, an untranslated,
-      # fuzzy or placeholder-dropping de_DE entry, or .mo/de_DE_formal files that
-      # do not match the de_DE .po.
+      # fuzzy or placeholder-dropping de_DE entry, or .mo files or copies for the
+      # other German locales that do not match the de_DE .po.
       - name: Check translations
         run: bin/i18n.sh --check
 

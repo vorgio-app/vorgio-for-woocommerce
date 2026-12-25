@@ -23,10 +23,13 @@ REQUIRED_FILES=(
 )
 
 # Compiled translations every release ZIP must carry (bin/i18n.sh writes them).
-# WordPress has no locale fallback, so the formal German locale has its own file.
+# WordPress has no locale fallback, so every German locale has its own file.
 REQUIRED_TRANSLATIONS=(
     "languages/$SLUG-de_DE.mo"
     "languages/$SLUG-de_DE_formal.mo"
+    "languages/$SLUG-de_AT.mo"
+    "languages/$SLUG-de_CH.mo"
+    "languages/$SLUG-de_CH_informal.mo"
 )
 
 if [ -z "$VERSION" ]; then

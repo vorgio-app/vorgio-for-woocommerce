@@ -1,0 +1,459 @@
+msgid ""
+msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: de_CH\n"
+"Language-Team: Vorgio\n"
+"Last-Translator: Vorgio\n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: 2026-12-25T15:41:38+00:00\n"
+"POT-Creation-Date: 2026-12-17T11:06:38+00:00\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"Project-Id-Version: Vorgio for WooCommerce 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
+"X-Domain: vorgio-for-woocommerce\n"
+"X-Generator: WP-CLI 3.0.1\n"
+
+#. Plugin Name of the plugin
+#: vorgio-for-woocommerce.php:4
+msgid "Vorgio for WooCommerce"
+msgstr "Vorgio for WooCommerce"
+
+#. Plugin URI of the plugin
+#: vorgio-for-woocommerce.php:5
+msgid "https://vorgio.app/docs/integrations/payment-provider/10-woocommerce"
+msgstr "https://vorgio.app/docs/integrations/payment-provider/10-woocommerce"
+
+#. Description of the plugin
+#: vorgio-for-woocommerce.php:6
+msgid "Pay-by-invoice gateway backed by Vorgio. Issues a numbered invoice on checkout, emails it to the customer, and updates the order via webhooks."
+msgstr "Zahlungsart „Kauf auf Rechnung“ mit Vorgio. Stellt beim Bezahlen eine nummerierte Rechnung aus, sendet sie per E-Mail an den Kunden und aktualisiert die Bestellung über Webhooks."
+
+#. Author of the plugin
+#: vorgio-for-woocommerce.php:8
+msgid "Vorgio"
+msgstr "Vorgio"
+
+#. Author URI of the plugin
+#: vorgio-for-woocommerce.php:9
+msgid "https://vorgio.app"
+msgstr "https://vorgio.app"
+
+#: src/Admin/OrderAdmin.php:42
+msgid "Vorgio invoice"
+msgstr "Vorgio-Rechnung"
+
+#: src/Admin/OrderAdmin.php:45
+msgid "Checkout failed:"
+msgstr "Bezahlvorgang fehlgeschlagen:"
+
+#: src/Admin/OrderAdmin.php:49
+msgid "Number:"
+msgstr "Nummer:"
+
+#: src/Admin/OrderAdmin.php:51
+msgid "ID:"
+msgstr "ID:"
+
+#: src/Admin/OrderAdmin.php:55
+msgid "View in Vorgio →"
+msgstr "In Vorgio ansehen →"
+
+#: src/Admin/OrderAdmin.php:57
+msgid "No invoice has been issued for this order yet."
+msgstr "Für diese Bestellung wurde noch keine Rechnung ausgestellt."
+
+#: src/Checkout/CheckoutHandler.php:97
+msgid "Vorgio API token is not configured."
+msgstr "Der Vorgio-API-Token ist nicht eingerichtet."
+
+#. translators: 1: the order's currency code, 2: the one currency Vorgio invoices in (EUR)
+#: src/Checkout/CheckoutHandler.php:108
+#, php-format
+msgid "The order is in %1$s, but Vorgio issues invoices in %2$s only. No invoice was issued."
+msgstr "Die Bestellung lautet auf %1$s, Vorgio stellt Rechnungen aber nur in %2$s aus. Es wurde keine Rechnung ausgestellt."
+
+#: src/Checkout/CheckoutHandler.php:118
+msgid "Vorgio cannot invoice the taxes of this order: a line is taxed at several rates at once or only in part, a tax rate is unknown or has more than two decimals, or the amounts at one tax rate add up to less than zero. No invoice was issued."
+msgstr "Vorgio kann die Steuern dieser Bestellung nicht abrechnen: Eine Zeile wird zu mehreren Sätzen zugleich oder nur teilweise besteuert, ein Steuersatz ist unbekannt oder hat mehr als zwei Nachkommastellen, oder die Beträge zu einem Steuersatz ergeben zusammen weniger als null. Es wurde keine Rechnung ausgestellt."
+
+#: src/Checkout/CheckoutHandler.php:198
+msgid "Vorgio response did not include an invoice ID."
+msgstr "Die Antwort von Vorgio enthielt keine Rechnungs-ID."
+
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/CheckoutHandler.php:229
+#, php-format
+msgid "Vorgio invoice %s issued and queued for delivery."
+msgstr "Vorgio-Rechnung %s ausgestellt und zum Versand vorgemerkt."
+
+#: src/Checkout/CheckoutHandler.php:232
+msgid "Vorgio invoice issued and queued for delivery."
+msgstr "Vorgio-Rechnung ausgestellt und zum Versand vorgemerkt."
+
+#. translators: %s: Vorgio invoice number, or its id when it has none
+#: src/Checkout/CheckoutHandler.php:266
+#, php-format
+msgid "This order took over the Vorgio invoice of an earlier checkout attempt. The invoice carries the details of that attempt; changes made since, such as a new billing address, are not on it. If an earlier note called invoice %s not this order's invoice, that note is outdated: the order holds it now."
+msgstr "Diese Bestellung hat die Vorgio-Rechnung eines früheren Bezahlversuchs übernommen. Die Rechnung enthält die Angaben dieses Versuchs; spätere Änderungen, etwa eine neue Rechnungsadresse, stehen nicht darauf. Falls eine frühere Notiz die Rechnung %s als nicht zu dieser Bestellung gehörig bezeichnet hat, ist diese Notiz überholt: Die Rechnung gehört jetzt zu dieser Bestellung."
+
+#. translators: %s: Vorgio invoice number, or its id when it has none
+#: src/Checkout/CheckoutHandler.php:275
+#, php-format
+msgid "Vorgio invoice %s was sent with an earlier checkout attempt."
+msgstr "Vorgio-Rechnung %s wurde bei einem früheren Bezahlversuch versendet."
+
+#. translators: 1: invoice total, 2: order total, 3: currency code
+#: src/Checkout/CheckoutHandler.php:319
+#, php-format
+msgid "The Vorgio invoice total would be %1$s %3$s, but the order total is %2$s %3$s. No invoice was issued."
+msgstr "Der Rechnungsbetrag bei Vorgio wäre %1$s %3$s, die Bestellsumme beträgt aber %2$s %3$s. Es wurde keine Rechnung ausgestellt."
+
+#. translators: 1: invoice total, 2: order total, 3: currency code, 4: the label of the gateway setting "Fallback tax rate (%)"
+#: src/Checkout/CheckoutHandler.php:364
+#, php-format
+msgid "The Vorgio invoice total is %1$s %3$s, but the order total is %2$s %3$s. The invoice was issued and sent as it is; the order stays on hold until you settle the difference. Kleinunternehmer team: switch WooCommerce taxes off and set \"%4$s\" to 0."
+msgstr "Der Rechnungsbetrag bei Vorgio beträgt %1$s %3$s, die Bestellsumme aber %2$s %3$s. Die Rechnung wurde so ausgestellt und versendet; die Bestellung bleibt in Wartestellung, bis Sie die Differenz geklärt haben. Kleinunternehmer-Team: Schalten Sie die Steuern in WooCommerce aus und setzen Sie „%4$s“ auf 0."
+
+#: src/Checkout/CheckoutHandler.php:368
+#: src/Gateway.php:158
+msgid "Fallback tax rate (%)"
+msgstr "Ersatz-Steuersatz (%)"
+
+#. translators: %d: seconds until the Vorgio API accepts requests again
+#: src/Checkout/CheckoutHandler.php:514
+#, php-format
+msgid "Vorgio rate limit exceeded. Retry after %d seconds."
+msgstr "Das Anfragelimit von Vorgio ist überschritten. Ein neuer Versuch ist in %d Sekunden möglich."
+
+#. translators: %s: why the checkout failed, e.g. the API's error message
+#: src/Checkout/CheckoutHandler.php:528
+#, php-format
+msgid "Vorgio checkout failed: %s"
+msgstr "Bezahlvorgang mit Vorgio fehlgeschlagen: %s"
+
+#: src/Checkout/CheckoutHandler.php:550
+msgid "Validation failed: "
+msgstr "Validierung fehlgeschlagen: "
+
+#. translators: 1: quantity, 2: product name
+#: src/Checkout/LineItemMapper.php:93
+#, php-format
+msgid "%1$d× %2$s"
+msgstr "%1$d× %2$s"
+
+#: src/Checkout/LineItemMapper.php:95
+msgid "Item"
+msgstr "Artikel"
+
+#. translators: %s: shipping method name
+#: src/Checkout/LineItemMapper.php:117
+#, php-format
+msgid "Shipping (%s)"
+msgstr "Versand (%s)"
+
+#: src/Checkout/LineItemMapper.php:133
+msgid "Fee"
+msgstr "Gebühr"
+
+#: src/Checkout/LineItemMapper.php:146
+#: src/Checkout/LineItemMapper.php:156
+msgid "Discount"
+msgstr "Rabatt"
+
+#. translators: %s: order number
+#: src/Checkout/LineItemMapper.php:167
+#: src/Checkout/PayloadBuilder.php:68
+#, php-format
+msgid "Order %s"
+msgstr "Bestellung %s"
+
+#: src/Checkout/OrphanReconciler.php:122
+msgid "A checkout attempt of this order may have created a Vorgio invoice, but its answer was lost and the order failed. The attempt started before an update of Vorgio for WooCommerce, so its invoice cannot be told apart from invoices of other orders with the same order ID and was not cancelled. Please check in Vorgio whether this order has an open invoice and cancel it by hand."
+msgstr "Ein Bezahlversuch dieser Bestellung hat möglicherweise eine Vorgio-Rechnung erstellt, aber seine Antwort ging verloren, und die Bestellung ist fehlgeschlagen. Der Versuch begann vor einem Update von Vorgio for WooCommerce, daher lässt sich seine Rechnung nicht von Rechnungen anderer Bestellungen mit derselben Bestell-ID unterscheiden und wurde nicht storniert. Bitte prüfen Sie in Vorgio, ob diese Bestellung eine offene Rechnung hat, und stornieren Sie sie von Hand."
+
+#. translators: %s: order number
+#: src/Checkout/OrphanReconciler.php:170
+#, php-format
+msgid "WooCommerce order %s failed; invoice created by a checkout attempt whose answer was lost"
+msgstr "WooCommerce-Bestellung %s fehlgeschlagen; Rechnung stammt aus einem Bezahlversuch, dessen Antwort verloren ging"
+
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:181
+#, php-format
+msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answer was lost, and the order failed. The API token may not cancel invoices: please cancel the invoice in Vorgio by hand."
+msgstr "Vorgio-Rechnung %s gehört zu einem Bezahlversuch dieser Bestellung, dessen Antwort verloren ging, und die Bestellung ist fehlgeschlagen. Der API-Token darf keine Rechnungen stornieren: Bitte stornieren Sie die Rechnung von Hand in Vorgio."
+
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:207
+#, php-format
+msgid "Please check this order: Vorgio invoice %s was cancelled by the clean-up of a failed checkout attempt while a retry of this order took it over. The order now refers to a cancelled invoice."
+msgstr "Bitte prüfen Sie diese Bestellung: Vorgio-Rechnung %s wurde beim Aufräumen nach einem fehlgeschlagenen Bezahlversuch storniert, während ein erneuter Versuch dieser Bestellung sie übernommen hat. Die Bestellung verweist jetzt auf eine stornierte Rechnung."
+
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:219
+#, php-format
+msgid "Vorgio invoice %s was cancelled: a checkout attempt of this order created it, but its answer was lost and the order failed."
+msgstr "Vorgio-Rechnung %s wurde storniert: Ein Bezahlversuch dieser Bestellung hat sie erstellt, aber seine Antwort ging verloren, und die Bestellung ist fehlgeschlagen."
+
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:296
+#, php-format
+msgid "The customer has paid Vorgio invoice %s, although this order failed: a checkout attempt of this order created the invoice, but its answer was lost. The invoice was not cancelled. Please check it in Vorgio and complete or refund this order by hand."
+msgstr "Der Kunde hat die Vorgio-Rechnung %s bezahlt, obwohl diese Bestellung fehlgeschlagen ist: Ein Bezahlversuch dieser Bestellung hat die Rechnung erstellt, aber seine Antwort ging verloren. Die Rechnung wurde nicht storniert. Bitte prüfen Sie sie in Vorgio und schliessen Sie diese Bestellung von Hand ab oder erstatten Sie den Betrag."
+
+#: src/Checkout/OrphanReconciler.php:393
+msgid "Vorgio could not be asked whether a checkout attempt of this failed order created an invoice. Please check in Vorgio and cancel such an invoice by hand."
+msgstr "Vorgio konnte nicht abgefragt werden, ob ein Bezahlversuch dieser fehlgeschlagenen Bestellung eine Rechnung erstellt hat. Bitte prüfen Sie das in Vorgio und stornieren Sie eine solche Rechnung von Hand."
+
+#. translators: %s: Vorgio invoice number
+#: src/Checkout/OrphanReconciler.php:396
+#, php-format
+msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answer was lost, and the order failed. It could not be cancelled: please cancel it in Vorgio by hand."
+msgstr "Vorgio-Rechnung %s gehört zu einem Bezahlversuch dieser Bestellung, dessen Antwort verloren ging, und die Bestellung ist fehlgeschlagen. Sie konnte nicht storniert werden: Bitte stornieren Sie sie von Hand in Vorgio."
+
+#: src/Checkout/PayloadBuilder.php:48
+#: src/Checkout/PayloadBuilder.php:182
+msgid "Customer"
+msgstr "Kunde"
+
+#: src/Checkout/PayloadBuilder.php:77
+#: src/Gateway.php:169
+msgid "Your invoice for order {order_number}"
+msgstr "Ihre Rechnung zur Bestellung {order_number}"
+
+#: src/Gateway.php:36
+msgid "Pay by invoice (Vorgio)"
+msgstr "Kauf auf Rechnung (Vorgio)"
+
+#: src/Gateway.php:37
+msgid "Issue a Vorgio invoice on checkout and email it to the customer. The order is held until Vorgio confirms the invoice was sent (and optionally paid)."
+msgstr "Stellt beim Bezahlen eine Vorgio-Rechnung aus und sendet sie per E-Mail an den Kunden. Die Bestellung bleibt zurückgestellt, bis Vorgio bestätigt, dass die Rechnung versendet (und auf Wunsch: bezahlt) wurde."
+
+#: src/Gateway.php:56
+msgid "Pay by invoice"
+msgstr "Kauf auf Rechnung"
+
+#: src/Gateway.php:65
+msgid "You will receive an invoice by email after placing the order. Pay by bank transfer within the period stated on the invoice."
+msgstr "Sie erhalten nach Ihrer Bestellung eine Rechnung per E-Mail. Bitte überweisen Sie den Betrag innerhalb der auf der Rechnung genannten Frist."
+
+#: src/Gateway.php:72
+msgid "Enable / Disable"
+msgstr "Aktivieren / Deaktivieren"
+
+#: src/Gateway.php:74
+msgid "Enable Pay by invoice (Vorgio)"
+msgstr "Kauf auf Rechnung (Vorgio) aktivieren"
+
+#: src/Gateway.php:78
+msgid "Title"
+msgstr "Titel"
+
+#: src/Gateway.php:80
+msgid "Shown to the customer at checkout."
+msgstr "Wird dem Kunden an der Kasse angezeigt."
+
+#: src/Gateway.php:85
+msgid "Description"
+msgstr "Beschreibung"
+
+#: src/Gateway.php:87
+msgid "Shown to the customer at checkout, under the title."
+msgstr "Wird dem Kunden an der Kasse unter dem Titel angezeigt."
+
+#: src/Gateway.php:92
+msgid "Vorgio API token"
+msgstr "Vorgio-API-Token"
+
+#: src/Gateway.php:94
+msgid "Create a token (act_…) on the API tokens page of your Vorgio team with the preset \"Shop checkout (one-shot)\"."
+msgstr "Erstellen Sie auf der Seite „API-Tokens“ Ihres Vorgio-Teams einen Token (act_…) mit dem Preset „Shop-Checkout (einmalig)“."
+
+#: src/Gateway.php:101
+msgid "Vorgio base URL"
+msgstr "Vorgio-Basis-URL"
+
+#: src/Gateway.php:103
+msgid "Change only for testing against another Vorgio instance."
+msgstr "Nur ändern, wenn Sie gegen eine andere Vorgio-Instanz testen."
+
+#: src/Gateway.php:108
+msgid "Webhook secret"
+msgstr "Webhook-Secret"
+
+#: src/Gateway.php:110
+msgid "The signing secret of your webhook endpoint. Vorgio shows it only once. If you no longer have it, choose \"Rotate secret\" for the endpoint in Vorgio and paste the new secret here."
+msgstr "Das Signing-Secret Ihres Webhook-Endpoints. Vorgio zeigt es nur einmal an. Wenn Sie es nicht mehr haben, wählen Sie in Vorgio beim Endpoint „Secret rotieren“ und fügen Sie das neue Secret hier ein."
+
+#: src/Gateway.php:117
+msgid "Fulfilment trigger"
+msgstr "Auslöser für den Versand"
+
+#: src/Gateway.php:119
+msgid "When to mark the order as ready to ship."
+msgstr "Wann die Bestellung als versandbereit gilt."
+
+#: src/Gateway.php:123
+msgid "On invoice sent (trust pay-by-invoice)"
+msgstr "Bei Rechnungsversand (Kauf auf Rechnung vertrauen)"
+
+#: src/Gateway.php:124
+msgid "On invoice paid (wait for payment)"
+msgstr "Bei Zahlungseingang (auf die Zahlung warten)"
+
+#: src/Gateway.php:128
+msgid "Status after trigger"
+msgstr "Status nach dem Auslöser"
+
+#: src/Gateway.php:130
+msgid "WooCommerce order status to set when the trigger fires."
+msgstr "WooCommerce-Bestellstatus, der gesetzt wird, sobald der Auslöser eintritt."
+
+#: src/Gateway.php:134
+msgid "Processing"
+msgstr "In Bearbeitung"
+
+#: src/Gateway.php:135
+msgid "Completed"
+msgstr "Abgeschlossen"
+
+#: src/Gateway.php:139
+msgid "Default invoice language"
+msgstr "Standardsprache der Rechnung"
+
+#: src/Gateway.php:141
+msgid "Used when the order carries neither German nor English as the customer language."
+msgstr "Gilt, wenn die Bestellung weder Deutsch noch Englisch als Sprache des Kunden trägt."
+
+#: src/Gateway.php:145
+msgid "German"
+msgstr "Deutsch"
+
+#: src/Gateway.php:146
+msgid "English"
+msgstr "Englisch"
+
+#: src/Gateway.php:150
+msgid "Payment terms (days)"
+msgstr "Zahlungsziel (Tage)"
+
+#: src/Gateway.php:152
+msgid "Days the customer has to pay the invoice. Used as due_offset_days on the Vorgio invoice."
+msgstr "Tage, die der Kunde zum Bezahlen der Rechnung hat. Wird als due_offset_days an die Vorgio-Rechnung übergeben."
+
+#: src/Gateway.php:160
+msgid "Used only while WooCommerce taxes are turned off: prices are then read as including tax at this rate. An empty or out-of-range value means 19 %. With taxes on, each invoice takes the rate from its order."
+msgstr "Gilt nur, solange die Steuern in WooCommerce ausgeschaltet sind: Preise werden dann als Bruttopreise zu diesem Steuersatz gelesen. Ein leerer oder ungültiger Wert bedeutet 19 %. Bei eingeschalteten Steuern übernimmt jede Rechnung den Steuersatz ihrer Bestellung."
+
+#: src/Gateway.php:166
+msgid "Email subject"
+msgstr "E-Mail-Betreff"
+
+#: src/Gateway.php:168
+msgid "Available placeholders: {order_number}, {site_name}."
+msgstr "Verfügbare Platzhalter: {order_number}, {site_name}."
+
+#: src/Gateway.php:173
+msgid "Email body"
+msgstr "E-Mail-Text"
+
+#: src/Gateway.php:175
+msgid "Available placeholders: {order_number}, {site_name}, {customer_name}."
+msgstr "Verfügbare Platzhalter: {order_number}, {site_name}, {customer_name}."
+
+#: src/Gateway.php:176
+msgid ""
+"Hello {customer_name},\n"
+"\n"
+"thank you for your order {order_number}. Please find your invoice attached.\n"
+"\n"
+"Kind regards,\n"
+"{site_name}"
+msgstr ""
+"Guten Tag {customer_name},\n"
+"\n"
+"vielen Dank für Ihre Bestellung {order_number}. Ihre Rechnung finden Sie im Anhang.\n"
+"\n"
+"Mit freundlichen Grüssen\n"
+"{site_name}"
+
+#: src/Gateway.php:181
+msgid "Debug logging"
+msgstr "Debug-Protokoll"
+
+#: src/Gateway.php:183
+msgid "Also log successful checkouts and ignored webhooks to the WooCommerce log. Errors are always logged."
+msgstr "Zusätzlich erfolgreiche Checkouts und ignorierte Webhooks im WooCommerce-Protokoll aufzeichnen. Fehler werden immer protokolliert."
+
+#: src/Gateway.php:204
+msgid "Stored — leave empty to keep"
+msgstr "Gespeichert — leer lassen, um es beizubehalten"
+
+#: src/Gateway.php:255
+msgid "We could not issue your invoice. Please try again or contact us if the problem persists."
+msgstr "Wir konnten Ihre Rechnung nicht ausstellen. Bitte versuchen Sie es erneut oder kontaktieren Sie uns, wenn das Problem weiterhin besteht."
+
+#: src/Webhook/WebhookController.php:132
+msgid "Webhook secret not configured."
+msgstr "Das Webhook-Secret ist nicht eingerichtet."
+
+#: src/Webhook/WebhookController.php:214
+msgid "The checkout of this order is still waiting for its answer; please deliver the event again."
+msgstr "Der Bezahlvorgang dieser Bestellung wartet noch auf seine Antwort; bitte stellen Sie das Ereignis erneut zu."
+
+#. translators: 1: webhook event type, e.g. invoice.sent; 2: Vorgio invoice number
+#: src/Webhook/WebhookController.php:321
+#, php-format
+msgid "Vorgio sent %1$s for invoice %2$s, which is not this order's invoice; the order was left unchanged."
+msgstr "Vorgio hat %1$s für die Rechnung %2$s gesendet, die nicht die Rechnung dieser Bestellung ist; die Bestellung bleibt unverändert."
+
+#. translators: %s: Vorgio invoice number
+#: src/Webhook/WebhookController.php:361
+#, php-format
+msgid "Vorgio confirmed invoice %s was sent."
+msgstr "Vorgio hat den Versand der Rechnung %s bestätigt."
+
+#: src/Webhook/WebhookController.php:364
+msgid "Vorgio confirmed the invoice was sent."
+msgstr "Vorgio hat den Versand der Rechnung bestätigt."
+
+#: src/Webhook/WebhookController.php:400
+msgid "The order stays on hold because the invoice total differs from the order total."
+msgstr "Die Bestellung bleibt in Wartestellung, weil der Rechnungsbetrag von der Bestellsumme abweicht."
+
+#. translators: %s: Vorgio invoice number
+#: src/Webhook/WebhookController.php:429
+#, php-format
+msgid "Vorgio marked invoice %s as paid."
+msgstr "Vorgio hat die Rechnung %s als bezahlt markiert."
+
+#: src/Webhook/WebhookController.php:432
+msgid "Vorgio marked the invoice as paid."
+msgstr "Vorgio hat die Rechnung als bezahlt markiert."
+
+#. translators: %s: Vorgio invoice number
+#: src/Webhook/WebhookController.php:468
+#, php-format
+msgid "Vorgio invoice %s was cancelled."
+msgstr "Vorgio-Rechnung %s wurde storniert."
+
+#. translators: 1: Vorgio invoice number; 2: date the reminder asks payment by, in the site's date format
+#: src/Webhook/WebhookController.php:495
+#, php-format
+msgid "Vorgio sent a payment reminder for invoice %1$s, payable by %2$s."
+msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %1$s gesendet, zahlbar bis %2$s."
+
+#. translators: %s: Vorgio invoice number
+#: src/Webhook/WebhookController.php:501
+#, php-format
+msgid "Vorgio sent a payment reminder for invoice %s."
+msgstr "Vorgio hat eine Zahlungserinnerung für die Rechnung %s gesendet."
+
+#: vorgio-for-woocommerce.php:46
+msgid "Vorgio for WooCommerce: Composer dependencies are missing. Run `composer install` or download a release ZIP."
+msgstr "Vorgio for WooCommerce: Die Composer-Abhängigkeiten fehlen. Führen Sie `composer install` aus oder laden Sie ein Release-ZIP herunter."
+
+#: vorgio-for-woocommerce.php:77
+msgid "Vorgio for WooCommerce requires WooCommerce to be installed and active."
+msgstr "Vorgio for WooCommerce setzt ein installiertes und aktiviertes WooCommerce voraus."
