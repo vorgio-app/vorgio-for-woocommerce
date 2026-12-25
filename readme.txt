@@ -3,7 +3,7 @@ Contributors: vorgio
 Tags: woocommerce, invoice, e-rechnung, xrechnung, zugferd
 Requires at least: 6.4
 Tested up to: 7.2
-Stable tag: 1.0.3
+Stable tag: 1.1.0
 Requires PHP: 8.2
 WC requires at least: 8.0
 WC tested up to: 11.3
@@ -105,6 +105,13 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 
 == Changelog ==
 
+= 1.1.0 =
+
+* New: Orders with several tax rates, for example products at 7 % and 19 % or taxed products with untaxed shipping, are offered Pay by invoice and invoiced at the order total. Each position carries its own rate, and a coupon becomes one discount position per rate. Orders on one rate are sent as before.
+* New: The German translation also loads on sites set to German (Austria) or German (Switzerland), in both Swiss variants. Until now these sites showed the plugin in English.
+* Changed: Pay by invoice is still not offered for a cart whose taxes an invoice cannot show, and such an order is refused with an order note that names the reasons: a line taxed at several rates at once or only in part, a rate that is unknown or has more than two decimals, or deductions that exceed the items at their rate.
+* Fix: The order note about a payment reminder shows the pay-by date in the site's date format and language instead of `2027-01-15`.
+
 = 1.0.3 =
 
 * Removed: the setting "Sender name override". It never had an effect: Vorgio sends the invoice email under the name of your Vorgio team.
@@ -151,6 +158,10 @@ Vorgio privacy policy: https://vorgio.app/datenschutz
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+
+Orders with several tax rates can now be paid by invoice. The German texts also load on Austrian and Swiss sites. Orders on one rate are sent as before.
 
 = 1.0.3 =
 

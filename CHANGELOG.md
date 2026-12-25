@@ -8,6 +8,8 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
 ### Added
 
 - Orders with several tax rates, for example products at 7 % and 19 % or taxed products with untaxed shipping, are offered Pay by invoice and invoiced at the order total. Each position carries its own rate, and a coupon becomes one discount position per rate. Orders on one rate are sent as before.
