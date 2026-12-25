@@ -20,7 +20,7 @@ final class PayloadBuilder
      * @param  string  $operationId  The order's UUIDv7 operation id; the position ids derive from it and `metadata.wc_operation_id` carries it.
      * @return array<string, mixed>
      *
-     * @throws \DomainException for an order with no single tax rate ({@see self::resolveTaxRate()})
+     * @throws \DomainException for an order whose taxes an invoice cannot show ({@see self::resolveTaxRate()})
      */
     public static function build(WC_Order $order, array $settings, string $operationId): array
     {
@@ -67,7 +67,9 @@ final class PayloadBuilder
             /* translators: %s: order number */
             'subject' => sprintf(__('Order %s', 'vorgio-for-woocommerce'), (string) $order->get_order_number()),
             // With WooCommerce taxes off the order's prices are gross at the fallback rate.
-            'positions' => LineItemMapper::map($order, $operationId, wc_tax_enabled() ? null : $taxRate),
+            'positions' => wc_tax_enabled()
+                ? LineItemMapper::map($order, $operationId, invoiceRate: $taxRate)
+                : LineItemMapper::map($order, $operationId, grossRate: $taxRate),
         ];
 
         $send = [
@@ -137,21 +139,22 @@ final class PayloadBuilder
     }
 
     /**
-     * The invoice's one tax rate in percent: the order's own
+     * The invoice's tax rate in percent, which every position without its
+     * own is taxed at and which the client gets as default: the order's own
      * ({@see OrderTaxRate::forOrder()}) when WooCommerce taxes are on, the
      * gateway setting ({@see OrderTaxRate::fallback()}) otherwise.
      *
      * @param  array<string, mixed>  $settings
      *
      * @throws \DomainException for an order {@see OrderTaxRate::forOrder()}
-     *                           finds no single rate for, which the caller must
-     *                           refuse before building its payload
+     *                           finds no rate for, which the caller must refuse
+     *                           before building its payload
      */
     private static function resolveTaxRate(WC_Order $order, array $settings): float
     {
         $taxRate = OrderTaxRate::forOrder($order, $settings);
         if ($taxRate === null) {
-            throw new \DomainException(sprintf('Order %d has no single tax rate one invoice can carry.', (int) $order->get_id()));
+            throw new \DomainException(sprintf('Order %d has taxes an invoice cannot show.', (int) $order->get_id()));
         }
 
         return $taxRate;

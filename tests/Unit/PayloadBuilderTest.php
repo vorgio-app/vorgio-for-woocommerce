@@ -262,13 +262,52 @@ it('maps a taxes-on order exactly as the net mapper does', function () {
         ->and(array_column($payload['invoice']['positions'], 'amount_cents'))->toBe([1000, 499]);
 });
 
-it('refuses to build a payload for an order with no single tax rate', function () {
+it('sends the body version 1.0.3 sent for an order on one rate, coupon and free line included', function () {
+    // A checkout started before the update must still replay: every byte counts.
+    $taxes = static fn (string $subtotal, string $total): array => ['total' => [1 => $total], 'subtotal' => [1 => $subtotal]];
+    $order = new WC_OrderStub(
+        id: 213,
+        discount: 2.0,
+        lineItems: [
+            new WC_OrderItemStub(name: 'Mug', quantity: 2, subtotal: 20.0, total: 18.0, id: 1, productId: 5, taxes: $taxes('3.8', '3.42')),
+            new WC_OrderItemStub(name: 'Sample', subtotal: 0.0, total: 0.0, id: 2, productId: 6, taxes: ['total' => [2 => '0'], 'subtotal' => [2 => '0']]),
+        ],
+        shippingItems: [new WC_ShippingItemStub(name: 'DHL', total: 4.90, id: 3, methodId: 'flat_rate', taxes: ['total' => [1 => '0.931']])],
+        dateCreated: new DateTimeImmutable('2026-12-14 10:00:00'),
+        total: 27.25,
+        taxItems: [new WC_TaxItemStub(rateId: 1, ratePercent: 19.0), new WC_TaxItemStub(rateId: 2, ratePercent: 7.0)],
+    );
+
+    $invoice = PayloadBuilder::build($order, [], VORGIO_TEST_PAYLOAD_OPERATION_ID)['invoice'];
+
+    expect(json_encode($invoice, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))->toBe('{"tax_rate":19,"due_offset_days":14,"subject":"Order 213","positions":[{"id":"07323b81-772b-51bb-ac89-fa8987a99e9a","date":"2026-12-14","mode":"fixed","description":"2× Mug","amount_cents":2000},{"id":"40a1723a-20b0-5ab2-81b5-6663936a4d19","date":"2026-12-14","mode":"fixed","description":"1× Sample","amount_cents":0},{"id":"56823e74-2e40-5337-bc54-bb30ed14e5ba","date":"2026-12-14","mode":"fixed","description":"Shipping (DHL)","amount_cents":490},{"id":"b67bfc45-adcb-5b9f-81a7-2de9d9b10592","date":"2026-12-14","mode":"fixed","description":"Discount","amount_cents":-200}]}');
+});
+
+it('sends the highest rate as invoice rate and client VAT, and a rate per position on another one', function () {
+    $order = new WC_OrderStub(
+        id: 214,
+        lineItems: [
+            new WC_OrderItemStub(name: 'Book', subtotal: 20.0, total: 20.0, id: 1, productId: 5, taxes: ['total' => [2 => '1.4'], 'subtotal' => [2 => '1.4']]),
+            new WC_OrderItemStub(name: 'Mug', subtotal: 10.0, total: 10.0, id: 2, productId: 6, taxes: ['total' => [1 => '1.9'], 'subtotal' => [1 => '1.9']]),
+        ],
+        total: 33.30,
+        taxItems: [new WC_TaxItemStub(rateId: 1, ratePercent: 19.0), new WC_TaxItemStub(rateId: 2, ratePercent: 7.0)],
+    );
+
+    $payload = PayloadBuilder::build($order, ['tax_rate' => '12'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
+
+    expect($payload['invoice']['tax_rate'])->toBe(19.0)
+        ->and($payload['client']['vat'])->toBe(19.0)
+        ->and($payload['invoice']['positions'][0]['tax_rate'])->toBe(7.0)
+        ->and($payload['invoice']['positions'][1])->not->toHaveKey('tax_rate');
+});
+
+it('refuses to build a payload for an order whose taxes an invoice cannot show', function () {
     $order = new WC_OrderStub(
         id: 209,
-        lineItems: [new WC_OrderItemStub(name: 'X', subtotal: 10.0, total: 10.0, taxes: ['total' => [1 => '1.9'], 'subtotal' => [1 => '1.9']])],
-        shippingItems: [new WC_ShippingItemStub(name: 'Flat rate', total: 4.99)],
-        taxItems: [new WC_TaxItemStub(rateId: 1, ratePercent: 19.0)],
+        lineItems: [new WC_OrderItemStub(name: 'X', subtotal: 10.0, total: 10.0, taxes: ['total' => [1 => '1.9', 3 => '0.15'], 'subtotal' => [1 => '1.9', 3 => '0.15']])],
+        taxItems: [new WC_TaxItemStub(rateId: 1, ratePercent: 19.0), new WC_TaxItemStub(rateId: 3, ratePercent: 1.5)],
     );
 
     PayloadBuilder::build($order, ['tax_rate' => '19'], VORGIO_TEST_PAYLOAD_OPERATION_ID);
-})->throws(DomainException::class, 'Order 209 has no single tax rate one invoice can carry.');
+})->throws(DomainException::class, 'Order 209 has taxes an invoice cannot show.');

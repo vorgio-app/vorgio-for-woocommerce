@@ -110,25 +110,90 @@ it('ignores lines whose amount is zero', function () {
     expect(OrderTaxRate::forOrder($order, []))->toBe(19.0);
 });
 
-it('finds no single rate for an order taxed at 7 % and 19 %', function () {
-    $order = vorgio_test_rate_order([
-        new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.9'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']]),
-        new WC_OrderItemStub(subtotal: 20.0, total: 20.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '1.4'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]),
-    ]);
+it('takes the highest rate of an order taxed at 7 % and 19 %, in either order', function () {
+    $standard = new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.9'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']]);
+    $reduced = new WC_OrderItemStub(subtotal: 20.0, total: 20.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '1.4'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]);
 
-    expect(OrderTaxRate::forOrder($order, []))->toBeNull();
+    expect(OrderTaxRate::forOrder(vorgio_test_rate_order([$standard, $reduced]), []))->toBe(19.0)
+        ->and(OrderTaxRate::forOrder(vorgio_test_rate_order([$reduced, $standard]), []))->toBe(19.0);
 });
 
-it('finds no single rate for a 19 % item with untaxed shipping', function () {
+it('takes the item rate for a 19 % item with untaxed shipping', function () {
     $order = vorgio_test_rate_order(
         [new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.9'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']])],
         [new WC_ShippingItemStub(name: 'Flat rate', total: 4.99)],
     );
 
+    expect(OrderTaxRate::forOrder($order, []))->toBe(19.0);
+});
+
+/**
+ * A 19 % item of 10,00 €, a 7 % item of 20,00 € and one fee.
+ *
+ * @param  array<int, string>  $feeTaxes  Rate id => tax amount.
+ */
+function vorgio_test_mixed_order_with_fee(float $feeTotal, array $feeTaxes): WC_OrderStub
+{
+    return vorgio_test_rate_order(
+        [
+            new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '1.9'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']]),
+            new WC_OrderItemStub(subtotal: 20.0, total: 20.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '1.4'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]),
+        ],
+        feeItems: [new WC_FeeItemStub(name: 'Fee', total: $feeTotal, taxes: ['total' => $feeTaxes])],
+    );
+}
+
+it('judges a fee on an order with several rates by what one position can show', function (float $feeTotal, array $feeTaxes, ?float $expected) {
+    expect(OrderTaxRate::forOrder(vorgio_test_mixed_order_with_fee($feeTotal, $feeTaxes), []))->toBe($expected);
+})->with([
+    'fully taxed fee' => [2.0, [VORGIO_TEST_RATE_7 => '0.14'], 19.0],
+    'deduction fully taxed at one rate' => [-5.0, [VORGIO_TEST_RATE_19 => '-0.95'], 19.0],
+    'deduction down to nothing at its rate' => [-10.0, [VORGIO_TEST_RATE_19 => '-1.9'], 19.0],
+    'deduction above what its rate charges' => [-10.01, [VORGIO_TEST_RATE_19 => '-1.9'], null],
+    'untaxed deduction without untaxed goods' => [-5.0, [], null],
+    'deduction WooCommerce spread over both rates' => [-3.0, [VORGIO_TEST_RATE_19 => '-0.19', VORGIO_TEST_RATE_7 => '-0.14'], null],
+    'deduction taxed only for a share' => [-5.0, [VORGIO_TEST_RATE_19 => '-0.4'], null],
+]);
+
+it('counts what coupons take off against the net sum of a rate', function () {
+    // 10,00 € at 19 %, 5,00 € off by coupon, and a 6,00 € deduction at 19 %: −1,00 € at 19 %.
+    $order = vorgio_test_rate_order(
+        [
+            new WC_OrderItemStub(subtotal: 10.0, total: 5.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '0.95'], 'subtotal' => [VORGIO_TEST_RATE_19 => '1.9']]),
+            new WC_OrderItemStub(subtotal: 20.0, total: 20.0, taxes: ['total' => [VORGIO_TEST_RATE_7 => '1.4'], 'subtotal' => [VORGIO_TEST_RATE_7 => '1.4']]),
+        ],
+        feeItems: [new WC_FeeItemStub(name: 'Voucher', total: -6.0, taxes: ['total' => [VORGIO_TEST_RATE_19 => '-1.14']])],
+    );
+
     expect(OrderTaxRate::forOrder($order, []))->toBeNull();
 });
 
-it('finds no single rate for a line taxed with two rate ids', function () {
+it('refuses a rate with more than two decimals only next to another rate', function () {
+    $line = static fn (int $rateId, string $tax): WC_OrderItemStub => new WC_OrderItemStub(
+        subtotal: 10.0,
+        total: 10.0,
+        taxes: ['total' => [$rateId => $tax], 'subtotal' => [$rateId => $tax]],
+    );
+    $taxItems = [new WC_TaxItemStub(rateId: 8, ratePercent: 8.875), new WC_TaxItemStub(rateId: 9, ratePercent: 5.55)];
+
+    expect(OrderTaxRate::forOrder(new WC_OrderStub(id: 304, lineItems: [$line(8, '0.8875')], taxItems: $taxItems), []))->toBe(8.875)
+        ->and(OrderTaxRate::forOrder(new WC_OrderStub(id: 305, lineItems: [$line(8, '0.8875'), $line(9, '0.555')], taxItems: $taxItems), []))->toBeNull()
+        ->and(OrderTaxRate::forOrder(new WC_OrderStub(id: 306, lineItems: [$line(9, '0.555'), new WC_OrderItemStub(subtotal: 1.0, total: 1.0)], taxItems: $taxItems), []))->toBe(5.55);
+});
+
+it('rounds the VAT of an invoice once per rate', function () {
+    // 0,13 € and 0,13 € at 19 %: 0,0494 → 5 cents together, 2 + 2 on their own; 0,20 € at 7 % → 1 cent.
+    $positions = [
+        ['amount_cents' => 13],
+        ['amount_cents' => 20, 'tax_rate' => 7.0],
+        ['amount_cents' => 13, 'tax_rate' => 19],
+        ['amount_cents' => 100, 'tax_rate' => 0.0],
+    ];
+
+    expect(OrderTaxRate::invoiceTotalCents($positions, 19.0))->toBe(146 + 5 + 1);
+});
+
+it('finds no rate for a line taxed with two rate ids', function () {
     $order = vorgio_test_rate_order([
         new WC_OrderItemStub(subtotal: 10.0, total: 10.0, taxes: [
             'total' => [VORGIO_TEST_RATE_19 => '1.9', VORGIO_TEST_RATE_CITY => '0.15'],
@@ -139,7 +204,7 @@ it('finds no single rate for a line taxed with two rate ids', function () {
     expect(OrderTaxRate::forOrder($order, []))->toBeNull();
 });
 
-it('finds no single rate when the order records no percent for a line\'s rate', function () {
+it('finds no rate when the order records no percent for a line\'s rate', function () {
     // Orders taxed before WooCommerce 3.7 have tax items without a percent.
     $order = new WC_OrderStub(
         id: 302,
@@ -226,34 +291,35 @@ describe('forCart', function () {
         expect(OrderTaxRate::forCart($cart, []))->toBe(7.0);
     });
 
-    it('finds no single rate for a cart taxed at 7 % and 19 %', function () {
-        $cart = new WC_Cart(items: [
-            'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9]),
-            'b' => vorgio_test_cart_item(20.0, [VORGIO_TEST_RATE_7 => 1.4]),
-        ]);
-
-        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
-    });
-
-    it('finds no single rate for 19 % products with untaxed shipping', function () {
+    it('takes the highest rate of a cart taxed at 7 % and 19 % with a coupon and untaxed shipping', function () {
         $cart = new WC_Cart(
-            items: ['a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9])],
+            items: [
+                'a' => vorgio_test_cart_item(20.0, [VORGIO_TEST_RATE_7 => 1.4], total: 18.0),
+                'b' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9], total: 9.0),
+            ],
             shippingTotal: 4.99,
         );
 
-        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
+        expect(OrderTaxRate::forCart($cart, []))->toBe(19.0);
     });
 
-    it('finds no single rate for a 19 % cart with a 7 % fee', function () {
+    it('judges a deduction in a mixed cart like in its order', function (float $total, array $taxes, ?float $expected) {
         $cart = new WC_Cart(
-            items: ['a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9])],
-            fees: [(object) ['total' => 2.0, 'tax_data' => [VORGIO_TEST_RATE_7 => 0.14]]],
+            items: [
+                'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9], total: 5.0),
+                'b' => vorgio_test_cart_item(20.0, [VORGIO_TEST_RATE_7 => 1.4]),
+            ],
+            fees: [(object) ['total' => $total, 'tax_data' => $taxes]],
         );
 
-        expect(OrderTaxRate::forCart($cart, []))->toBeNull();
-    });
+        expect(OrderTaxRate::forCart($cart, []))->toBe($expected);
+    })->with([
+        'covered by its rate' => [-5.0, [VORGIO_TEST_RATE_19 => -0.95], 19.0],
+        'more than its rate charges after the coupon' => [-6.0, [VORGIO_TEST_RATE_19 => -1.14], null],
+        'spread over both rates' => [-3.0, [VORGIO_TEST_RATE_19 => -0.19, VORGIO_TEST_RATE_7 => -0.14], null],
+    ]);
 
-    it('finds no single rate for a cart line taxed with two rate ids', function () {
+    it('finds no rate for a cart line taxed with two rate ids', function () {
         $cart = new WC_Cart(items: [
             'a' => vorgio_test_cart_item(10.0, [VORGIO_TEST_RATE_19 => 1.9, VORGIO_TEST_RATE_CITY => 0.15]),
         ]);

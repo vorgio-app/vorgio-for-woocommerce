@@ -21,8 +21,8 @@ use WC_Order;
  * classic and the block checkout pass through. Stashes the resulting Vorgio
  * invoice ID + number on order meta and moves the order to `on-hold`; a
  * failure moves it to `failed` with a note. An order one Vorgio invoice
- * cannot represent (a currency other than EUR, items on different tax rates,
- * or an invoice total that would differ from the order total) is refused the
+ * cannot represent (a currency other than EUR, taxes it cannot show, or an
+ * invoice total that would differ from the order total) is refused the
  * same way, before anything is stored or sent. An invoice Vorgio returns
  * with a different total than the order's is kept, with a note, and the
  * order stays `on-hold`.
@@ -115,7 +115,7 @@ final class CheckoutHandler
 
         $settings = SdkFactory::settings();
         if (OrderTaxRate::forOrder($order, $settings) === null) {
-            $this->markFailed($order, __('The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued.', 'vorgio-for-woocommerce'));
+            $this->markFailed($order, __('Vorgio cannot invoice the taxes of this order: a line is taxed at several rates at once or only in part, a tax rate is unknown or has more than two decimals, or the amounts at one tax rate add up to less than zero. No invoice was issued.', 'vorgio-for-woocommerce'));
 
             return false;
         }
@@ -294,12 +294,8 @@ final class CheckoutHandler
         $invoice = is_array($payload['invoice'] ?? null) ? $payload['invoice'] : [];
         $positions = is_array($invoice['positions'] ?? null) ? $invoice['positions'] : [];
         $taxRate = (float) ($invoice['tax_rate'] ?? 0);
-        $amountsCents = array_map(
-            static fn ($position): int => is_array($position) ? (int) ($position['amount_cents'] ?? 0) : 0,
-            array_values($positions),
-        );
 
-        $invoiceCents = OrderTaxRate::invoiceTotalCents($amountsCents, $taxRate);
+        $invoiceCents = OrderTaxRate::invoiceTotalCents(array_values(array_filter($positions, 'is_array')), $taxRate);
         $orderCents = self::orderTotalCents($order);
         $difference = abs($invoiceCents - $orderCents);
 
@@ -307,7 +303,7 @@ final class CheckoutHandler
             return null;
         }
 
-        if ($difference <= count($amountsCents)) {
+        if ($difference <= count($positions)) {
             Logger::info('Invoice total differs from the order total by rounding.', [
                 'order_id' => (int) $order->get_id(),
                 'invoice_total_cents' => $invoiceCents,
@@ -461,7 +457,7 @@ final class CheckoutHandler
     }
 
     /**
-     * What decides the invoice total, the tax rate and the position amounts,
+     * What decides the invoice total, the tax rates and the position amounts,
      * as JSON: a stored `19.0` comes back as `19`, the same on the wire.
      *
      * @param  array<string, mixed>  $payload
@@ -473,7 +469,10 @@ final class CheckoutHandler
 
         return json_encode([
             $invoice['tax_rate'] ?? null,
-            array_map(static fn ($position) => is_array($position) ? ($position['amount_cents'] ?? null) : null, array_values($positions)),
+            array_map(
+                static fn ($position) => is_array($position) ? [$position['amount_cents'] ?? null, $position['tax_rate'] ?? null] : null,
+                array_values($positions),
+            ),
         ], self::JSON_FLAGS);
     }
 

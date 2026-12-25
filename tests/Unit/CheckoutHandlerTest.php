@@ -799,7 +799,7 @@ it('leaves a checkout without a takeover on-hold with trigger invoice.sent', fun
 const VORGIO_TEST_RATE_STANDARD = 1;
 const VORGIO_TEST_RATE_REDUCED = 7;
 
-const VORGIO_TEST_MIXED_RATE_NOTE = 'Vorgio checkout failed: The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued.';
+const VORGIO_TEST_UNSUPPORTED_TAXES_NOTE = 'Vorgio checkout failed: Vorgio cannot invoice the taxes of this order: a line is taxed at several rates at once or only in part, a tax rate is unknown or has more than two decimals, or the amounts at one tax rate add up to less than zero. No invoice was issued.';
 
 /**
  * An item's `get_taxes()` for one rate: `$subtotalTax` before, `$totalTax` after discounts.
@@ -844,7 +844,7 @@ function vorgio_test_taxed_order(int $id, array $lineItems, float $total, array 
 }
 
 /**
- * An order with one item at 19 % and one at 7 %, which one invoice cannot carry.
+ * An order with 10,00 € at 19 % and 20,00 € at 7 %.
  */
 function vorgio_test_mixed_rate_order(int $id): WC_OrderStub
 {
@@ -852,6 +852,18 @@ function vorgio_test_mixed_rate_order(int $id): WC_OrderStub
         new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9)),
         new WC_OrderItemStub(name: 'Book', subtotal: 20.0, total: 20.0, id: 32, productId: 2, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_REDUCED, 1.4)),
     ], total: 33.30);
+}
+
+/**
+ * An order whose one item is taxed at both rates at once, which no invoice can show.
+ */
+function vorgio_test_compound_tax_order(int $id): WC_OrderStub
+{
+    $taxes = [VORGIO_TEST_RATE_STANDARD => '1.9', VORGIO_TEST_RATE_REDUCED => '0.7'];
+
+    return vorgio_test_taxed_order($id, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 31, productId: 1, taxes: ['total' => $taxes, 'subtotal' => $taxes]),
+    ], total: 12.60);
 }
 
 it('issues an invoice whose total matches the order total', function (Closure $makeOrder, float $expectedRate, int $expectedNetCents) {
@@ -903,15 +915,15 @@ it('issues an invoice whose total matches the order total', function (Closure $m
     }, 19.0, 1000],
 ]);
 
-it('refuses a mixed-rate order before minting an operation id and calls Vorgio for none', function () {
+it('refuses an order with taxes no invoice can show before minting an operation id and calls Vorgio for none', function () {
     $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
-    $order = vorgio_test_mixed_rate_order(577);
+    $order = vorgio_test_compound_tax_order(577);
 
     $issued = (new CheckoutHandler())->handle($order);
 
     expect($issued)->toBeFalse()
         ->and($order->get_status())->toBe('failed')
-        ->and(vorgio_test_note_texts($order))->toBe([VORGIO_TEST_MIXED_RATE_NOTE])
+        ->and(vorgio_test_note_texts($order))->toBe([VORGIO_TEST_UNSUPPORTED_TAXES_NOTE])
         ->and($order->get_meta(CheckoutHandler::META_OPERATION_ID))->toBe('')
         ->and(vorgio_test_last_saved_meta($order))->not->toHaveKeys([
             CheckoutHandler::META_OPERATION_ID,
@@ -922,9 +934,68 @@ it('refuses a mixed-rate order before minting an operation id and calls Vorgio f
         ->and($GLOBALS['vorgio_wc_test_scheduled'])->toBe([]);
 });
 
-it('issues the invoice on a retry once the mixed-rate cart is down to one rate', function () {
+it('invoices 7 % and 19 % with a coupon and shipping at the order total', function () {
+    vorgio_test_set_settings(['debug_logging' => 'yes']);
     $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
-    $order = vorgio_test_mixed_rate_order(578);
+    // 10 % off 10,00 € at 19 % and 20,00 € at 7 %, 4,90 € shipping at 19 %:
+    // 13,90 € net + 2,64 € VAT, 18,00 € net + 1,26 € VAT.
+    $order = vorgio_test_taxed_order(584, [
+        new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 9.0, id: 31, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9, 1.71)),
+        new WC_OrderItemStub(name: 'Book', subtotal: 20.0, total: 18.0, id: 32, productId: 2, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_REDUCED, 1.4, 1.26)),
+    ], total: 35.80, shippingItems: [
+        new WC_ShippingItemStub(name: 'DHL', total: 4.90, id: 41, methodId: 'flat_rate', taxes: ['total' => [VORGIO_TEST_RATE_STANDARD => '0.931']]),
+    ], discount: 3.0);
+
+    expect((new CheckoutHandler())->handle($order))->toBeTrue();
+
+    $invoice = json_decode((string) $history[0]['request']->getBody(), true, flags: JSON_THROW_ON_ERROR)['invoice'];
+
+    expect($invoice['tax_rate'])->toBe(19)
+        ->and(array_map(static fn (array $p): array => [$p['amount_cents'], $p['tax_rate'] ?? null], $invoice['positions']))
+        ->toBe([[1000, null], [2000, 7], [490, null], [-100, null], [-200, 7]])
+        // No note about a rounding difference: the totals are equal to the cent.
+        ->and(implode("\n", array_column($GLOBALS['vorgio_wc_test_logs'], 'message')))->not->toContain('differs');
+});
+
+it('sends a byte-identical body when a mixed-rate order is processed twice', function () {
+    $history = vorgio_test_mock_sdk([
+        vorgio_test_problem(422, 'Validation failed', 'Refused.', ['errors' => []]),
+        vorgio_test_checkout_created(),
+    ]);
+    $order = vorgio_test_mixed_rate_order(585);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+    $handler->handle($order);
+
+    expect($history)->toHaveCount(2)
+        ->and((string) $history[1]['request']->getBody())->toBe((string) $history[0]['request']->getBody());
+});
+
+it('fails the order without a replay when only a position\'s tax rate changed since the first attempt', function () {
+    $history = vorgio_test_mock_sdk([
+        ...vorgio_test_timed_out_attempt(),
+        vorgio_test_idempotency_conflict(),
+        vorgio_test_checkout_created(),
+    ]);
+    $order = vorgio_test_mixed_rate_order(586);
+    $handler = new CheckoutHandler();
+    $handler->handle($order);
+
+    // The same amounts, but the book is untaxed now.
+    $order->remove_order_items('line_item');
+    $order->add_item(new WC_OrderItemStub(name: 'Widget', subtotal: 10.0, total: 10.0, id: 33, productId: 1, taxes: vorgio_test_taxes(VORGIO_TEST_RATE_STANDARD, 1.9)));
+    $order->add_item(new WC_OrderItemStub(name: 'Book', subtotal: 20.0, total: 20.0, id: 34, productId: 2));
+    $order->set_total(31.90);
+
+    expect($handler->handle($order))->toBeFalse()
+        ->and($order->get_status())->toBe('failed')
+        ->and($order->get_meta(CheckoutHandler::META_INVOICE_ID))->toBe('')
+        ->and($history)->toHaveCount(5);
+});
+
+it('issues the invoice on a retry once the order\'s taxes can be shown', function () {
+    $history = vorgio_test_mock_sdk([vorgio_test_checkout_created()]);
+    $order = vorgio_test_compound_tax_order(578);
     $handler = new CheckoutHandler();
     $handler->handle($order);
 

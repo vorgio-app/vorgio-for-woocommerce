@@ -15,13 +15,13 @@ use WC_Order_Item_Shipping;
  * Convert a WooCommerce order's line items, fees, and shipping lines into
  * Vorgio invoice positions in the app's shape
  * (`App\Data\InvoicePositionData::rules()`): `id`, `date`, `mode`,
- * `description`, `amount_cents`.
+ * `description`, `amount_cents` and, for a line on another rate than the
+ * invoice's, `tax_rate`.
  *
  * Vorgio computes totals server-side from per-position `amount_cents`
  * (mode `fixed`), which is the row's total — the app has no quantity. We use
- * the line **subtotal** (pre-tax, pre-discount) because Vorgio applies a
- * single `tax_rate` over the whole invoice — using WC's tax-inclusive line
- * totals would double-count tax.
+ * the line **subtotal** (pre-tax, pre-discount) because Vorgio adds the VAT
+ * itself — using WC's tax-inclusive line totals would double-count tax.
  *
  * With WooCommerce taxes off the order records no tax, so its amounts are
  * the prices the customer pays: they are read as gross at the invoice's
@@ -32,7 +32,8 @@ use WC_Order_Item_Shipping;
  *
  * Discounts on the WC side are flattened into a negative-amount position
  * named "Discount" rather than mutating each line item, because it keeps
- * the line-by-line invoice readable.
+ * the line-by-line invoice readable. On an order with several tax rates it
+ * is one such position per rate, since each lowers the VAT of its own rate.
  *
  * The same order and operation id always yield the same positions: the
  * app's idempotency middleware hashes the request body, so a retry with
@@ -43,7 +44,9 @@ use WC_Order_Item_Shipping;
  * ids): `product:<product id>:<variation id>:<n>`, `shipping:<method id>:<n>`
  * and `fee:<n>`, where `n` counts the lines with that same prefix in order
  * (from 1). A line whose product was deleted keys as product `0`, numbered
- * among the other such lines. The date is the order's created date.
+ * among the other such lines. The discount keys as `wc-discount`, one of
+ * several as `wc-discount:<rate in percent>`. The date is the order's created
+ * date.
  */
 final class LineItemMapper
 {
@@ -54,10 +57,19 @@ final class LineItemMapper
      * @param  string  $operationId  The order's UUIDv7 operation id (order meta `_vorgio_operation_id`).
      * @param  float|null  $grossRate  The rate in percent the order's amounts include (WooCommerce
      *                                 taxes off), or null when they are net (taxes on).
-     * @return list<array{id: string, date: string, mode: string, description: string, amount_cents: int}>
+     * @param  float|null  $invoiceRate  The invoice's rate in percent ({@see OrderTaxRate::forOrder()}):
+     *                                   a line on another one carries its own. Null leaves every
+     *                                   line on the invoice's rate.
+     * @return list<array{id: string, date: string, mode: string, description: string, amount_cents: int, tax_rate?: float}>
      */
-    public static function map(WC_Order $order, string $operationId, ?float $grossRate = null): array
+    public static function map(WC_Order $order, string $operationId, ?float $grossRate = null, ?float $invoiceRate = null): array
     {
+        $percents = $invoiceRate === null ? [] : OrderTaxRate::ratePercents($order);
+        $ownRate = static function (WC_Order_Item_Product|WC_Order_Item_Shipping|WC_Order_Item_Fee $item) use ($invoiceRate, $percents): ?float {
+            $rate = $invoiceRate === null ? null : OrderTaxRate::ofItem($item, $percents);
+
+            return $rate === null || OrderTaxRate::key($rate) === OrderTaxRate::key((float) $invoiceRate) ? null : $rate;
+        };
         $date = self::positionDate($order, $operationId);
         $positions = [];
         /** @var array<string, int> $occurrences Lines seen so far per key prefix. */
@@ -82,7 +94,8 @@ final class LineItemMapper
                     max(1, (int) $item->get_quantity()),
                     $name !== '' ? $name : __('Item', 'vorgio-for-woocommerce'),
                 ),
-                max(0, self::netCents((float) $item->get_subtotal(), $grossRate)),
+                self::productCents($item, $grossRate),
+                $ownRate($item),
             );
         }
 
@@ -103,6 +116,7 @@ final class LineItemMapper
                 /* translators: %s: shipping method name */
                 sprintf(__('Shipping (%s)', 'vorgio-for-woocommerce'), (string) $shipping->get_name()),
                 $totalCents,
+                $ownRate($shipping),
             );
         }
 
@@ -118,11 +132,23 @@ final class LineItemMapper
                 $date,
                 $name !== '' ? $name : __('Fee', 'vorgio-for-woocommerce'),
                 self::netCents((float) $fee->get_total(), $grossRate),
+                $ownRate($fee),
             );
         }
 
         $discountCents = self::netCents((float) $order->get_discount_total(), $grossRate);
-        if ($discountCents > 0) {
+        if ($invoiceRate !== null && array_column($positions, 'tax_rate') !== []) {
+            foreach (self::discountCentsByRate($order, $percents, $discountCents) as $rate => $rateDiscountCents) {
+                $positions[] = self::position(
+                    $operationId,
+                    'wc-discount:'.$rate,
+                    $date,
+                    __('Discount', 'vorgio-for-woocommerce'),
+                    -$rateDiscountCents,
+                    (string) $rate === OrderTaxRate::key($invoiceRate) ? null : (float) $rate,
+                );
+            }
+        } elseif ($discountCents > 0) {
             $positions[] = self::position(
                 $operationId,
                 'wc-discount',
@@ -147,17 +173,84 @@ final class LineItemMapper
     }
 
     /**
-     * @return array{id: string, date: string, mode: string, description: string, amount_cents: int}
+     * The order's discount split over the rates of the products it lowers,
+     * highest rate first; a rate without a discount is left out.
+     *
+     * Each rate gets what coupons took off its products (subtotal minus
+     * total), in whole cents. The cents rounding adds or loses against the
+     * order's discount go to the rates it cost the most, but never past what
+     * a rate's products cost: the app refuses a rate whose positions sum to
+     * less than zero. A discount the products do not account for is not
+     * spread; {@see CheckoutHandler} refuses the order over its total.
+     *
+     * @param  array<int, float>  $percents  The order's {@see OrderTaxRate::ratePercents()}.
+     * @return array<int|string, int> Positive cents by {@see OrderTaxRate::key()}.
      */
-    private static function position(string $operationId, string $key, string $date, string $description, int $amountCents): array
+    private static function discountCentsByRate(WC_Order $order, array $percents, int $orderDiscountCents): array
     {
-        return [
+        $exact = [];
+        $limits = [];
+
+        foreach ($order->get_items() as $item) {
+            $rate = $item instanceof WC_Order_Item_Product ? OrderTaxRate::ofItem($item, $percents) : null;
+            if ($rate === null) {
+                continue;
+            }
+
+            $key = OrderTaxRate::key($rate);
+            $exact[$key] = ($exact[$key] ?? 0.0) + ((float) $item->get_subtotal() - (float) $item->get_total()) * 100;
+            $limits[$key] = ($limits[$key] ?? 0) + self::productCents($item);
+        }
+
+        $cents = [];
+        foreach ($exact as $key => $amount) {
+            $cents[$key] = max(0, min($limits[$key], (int) round($amount)));
+        }
+
+        $missing = $orderDiscountCents - array_sum($cents);
+        if ($missing !== 0 && abs($missing) <= count($cents)) {
+            $step = $missing <=> 0;
+            $adjustable = array_filter(
+                array_keys($cents),
+                static fn ($key): bool => $exact[$key] > 0 && $cents[$key] + $step >= 0 && $cents[$key] + $step <= $limits[$key],
+            );
+            usort($adjustable, static fn ($a, $b): int => ($exact[$b] - $cents[$b]) * $step <=> ($exact[$a] - $cents[$a]) * $step);
+
+            foreach (array_slice($adjustable, 0, abs($missing)) as $key) {
+                $cents[$key] += $step;
+            }
+        }
+
+        krsort($cents, SORT_NUMERIC);
+
+        return array_filter($cents);
+    }
+
+    /**
+     * A product line's amount in net cents, before discounts.
+     */
+    private static function productCents(WC_Order_Item_Product $item, ?float $grossRate = null): int
+    {
+        return max(0, self::netCents((float) $item->get_subtotal(), $grossRate));
+    }
+
+    /**
+     * @param  float|null  $taxRate  The position's own rate in percent, null for the invoice's.
+     * @return array{id: string, date: string, mode: string, description: string, amount_cents: int, tax_rate?: float}
+     */
+    private static function position(string $operationId, string $key, string $date, string $description, int $amountCents, ?float $taxRate = null): array
+    {
+        $position = [
             'id' => Uuid::v5(Uuid::NAMESPACE_VORGIO_OP, $operationId.':'.$key),
             'date' => $date,
             'mode' => 'fixed',
             'description' => mb_substr($description, 0, self::DESCRIPTION_MAX_LENGTH),
             'amount_cents' => $amountCents,
         ];
+
+        // Left out rather than sent as null: an order with one rate keeps the
+        // body it was first sent with, so its retry still replays.
+        return $taxRate === null ? $position : [...$position, 'tax_rate' => $taxRate];
     }
 
     /**

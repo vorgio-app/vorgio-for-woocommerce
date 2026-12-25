@@ -18,11 +18,12 @@ Subscribe the Vorgio webhook endpoint (`https://your-shop.example/wp-json/vorgio
 - `invoice.cancelled` — moves an order still `on-hold` or `pending` to `cancelled`; any other status only gets a private order note (no refund).
 - `invoice.reminder_sent` — adds a private order note about the payment reminder, with its pay-by date when sent. Nothing else changes.
 
-## Tax rates: one rate per order
+## Tax rates
 
-A Vorgio invoice carries a single tax rate, so the plugin invoices an order only when all of it is taxed at one rate:
+A Vorgio invoice carries a tax rate per position, and Vorgio computes the VAT once per rate:
 
-- **WooCommerce taxes on:** the invoice takes the rate from the order's own tax lines (19 %, 7 %, 0 %, …). A cart that mixes rates — products at 7 % and 19 %, or taxed products with untaxed shipping or fees — is not offered **Pay by invoice (Vorgio)** at checkout, and such an order placed another way (e.g. the pay-for-order page) is refused with an order note.
+- **WooCommerce taxes on:** the rates come from the order's own tax lines (19 %, 7 %, 0 %, …). Products, shipping and fees each keep their rate, and a coupon becomes one "Discount" position per rate it lowers. The invoice's own rate is the highest one in the order.
+- **Not supported:** a line with several taxes at once (compound taxes), a rate the order records no percentage for and, on an order with several rates, a rate with more than two decimals or a negative fee that exceeds the items at its rate or that WooCommerce spreads over several rates. Such a cart is not offered **Pay by invoice (Vorgio)**, and such an order placed another way (e.g. the pay-for-order page) is refused with an order note.
 - **WooCommerce taxes off:** the setting **Fallback tax rate (%)** (default 19 %) is the rate, and the shop's prices are read as including tax at that rate.
 - Before calling Vorgio, the plugin checks that the invoice total will equal the order total; an order that would differ by more than rounding is refused with an order note.
 - **Kleinunternehmer team:** Vorgio computes the invoice total itself, and for a team that charges no VAT (Kleinunternehmerregelung) it drops the VAT, so the invoice comes out lower than an order with tax. After the checkout the plugin compares the total of the returned invoice with the order total. On a difference the invoice stands (it is already on its way to the customer), the order stays on-hold, also after `invoice.sent`, and gets a private order note with both totals. For such a team, switch WooCommerce taxes off and set **Fallback tax rate (%)** to 0.
@@ -118,7 +119,7 @@ The unit tests run against stubs; the smoke test proves the built ZIP in a real 
    - [ ] 4. With the trigger "On invoice paid", cancel the unpaid invoice of an `on-hold` order in Vorgio: order note, order `cancelled`.
    - [ ] 5. Wrong token: the customer sees a notice, the order is `failed`, no invoice in Vorgio.
    - [ ] 6. Reload or retry the same order: still one invoice per order.
-   - [ ] 7. `VORGIO-TEST-7` alone: invoiced at 7 %. With `VORGIO-TEST-1` in the same cart (19 % + 7 %), the gateway is hidden in both checkouts.
+   - [ ] 7. `VORGIO-TEST-7` alone: invoiced at 7 %. With `VORGIO-TEST-1` in the same cart (19 % + 7 %), a coupon and shipping, the gateway is offered in both checkouts and the invoice has the order's total, with the VAT per rate.
    - [ ] 8. Scenarios 1 and 2 again with `bin/wp-env.sh hpos off` (the "Vorgio invoice" panel shows on the legacy `post.php?post=<id>&action=edit` screen), then with `bin/wp-env.sh hpos on` and `bin/wp-env.sh lang en`: gateway texts, notices and order notes in English.
    - [ ] 9. Plugins screen: "Deactivate" keeps the settings; "Delete" removes `woocommerce_vorgio_settings` and the plugin files (`bin/wp-env.sh wp option get woocommerce_vorgio_settings` reports that it does not exist, `bin/wp-env.sh wp plugin is-installed vorgio-for-woocommerce` exits 1).
 

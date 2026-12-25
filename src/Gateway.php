@@ -270,10 +270,9 @@ class Gateway extends WC_Payment_Gateway
 
     /**
      * Offered only when enabled, configured and the current cart can be
-     * invoiced: in EUR and at one tax rate. A cart in another currency, or
-     * one that mixes rates (7 % and 19 %, or taxed goods with untaxed
-     * shipping), is not offered the gateway, since {@see CheckoutHandler}
-     * would refuse its order anyway.
+     * invoiced: in EUR and with taxes an invoice can show
+     * ({@see OrderTaxRate::forCart()}). Any other cart is not offered the
+     * gateway, since {@see CheckoutHandler} would refuse its order anyway.
      */
     public function is_available()
     {

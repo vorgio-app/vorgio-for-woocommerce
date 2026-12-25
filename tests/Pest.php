@@ -200,13 +200,14 @@ function vorgio_test_take_over(int $orderId): WC_OrderStub
  * taxes is untaxed.
  *
  * @param  array<int, float>  $taxesByRate  Rate id => tax amount.
+ * @param  float|null  $total  The amount after coupons, null without one.
  * @return array<string, mixed>
  */
-function vorgio_test_cart_item(float $subtotal, array $taxesByRate = []): array
+function vorgio_test_cart_item(float $subtotal, array $taxesByRate = [], ?float $total = null): array
 {
     return [
         'line_subtotal' => $subtotal,
-        'line_total' => $subtotal,
+        'line_total' => $total ?? $subtotal,
         'line_tax_data' => ['subtotal' => $taxesByRate, 'total' => $taxesByRate],
     ];
 }

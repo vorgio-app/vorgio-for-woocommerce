@@ -181,20 +181,30 @@ describe('availability by the cart\'s currency and tax rates', function () {
         expect((new Gateway())->is_available())->toBeTrue();
     });
 
-    it('is unavailable for a cart taxed at 7 % and 19 %', function () {
-        $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: [
-            'a' => vorgio_test_cart_item(10.0, [1 => 1.9]),
-            'b' => vorgio_test_cart_item(20.0, [2 => 1.4]),
-        ]);
+    it('is available for a cart taxed at 7 % and 19 % with a coupon and shipping', function () {
+        $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(
+            items: [
+                'a' => vorgio_test_cart_item(10.0, [1 => 1.9], total: 9.0),
+                'b' => vorgio_test_cart_item(20.0, [2 => 1.4], total: 18.0),
+            ],
+            shippingTotal: 4.99,
+            shippingTaxes: [1 => 0.9481],
+        );
 
-        expect((new Gateway())->is_available())->toBeFalse();
+        expect((new Gateway())->is_available())->toBeTrue();
     });
 
-    it('is unavailable for 19 % products with untaxed shipping', function () {
+    it('is available for 19 % products with untaxed shipping', function () {
         $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(
             items: ['a' => vorgio_test_cart_item(10.0, [1 => 1.9])],
             shippingTotal: 4.99,
         );
+
+        expect((new Gateway())->is_available())->toBeTrue();
+    });
+
+    it('is unavailable for a cart line taxed at two rates at once', function () {
+        $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: ['a' => vorgio_test_cart_item(10.0, [1 => 1.9, 2 => 0.7])]);
 
         expect((new Gateway())->is_available())->toBeFalse();
     });
@@ -202,18 +212,16 @@ describe('availability by the cart\'s currency and tax rates', function () {
     it('ignores the session cart on the pay-for-order page', function () {
         $GLOBALS['vorgio_wc_test_pay_page'] = true;
         $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: [
-            'a' => vorgio_test_cart_item(10.0, [1 => 1.9]),
-            'b' => vorgio_test_cart_item(20.0, [2 => 1.4]),
+            'a' => vorgio_test_cart_item(10.0, [1 => 1.9, 2 => 0.7]),
         ]);
 
         expect((new Gateway())->is_available())->toBeTrue();
     });
 
-    it('is available for a mixed cart while WooCommerce taxes are off', function () {
+    it('is available for a cart with a line taxed at two rates while WooCommerce taxes are off', function () {
         $GLOBALS['vorgio_wc_test_tax_enabled'] = false;
         $GLOBALS['vorgio_wc_test_cart'] = new WC_Cart(items: [
-            'a' => vorgio_test_cart_item(10.0, [1 => 1.9]),
-            'b' => vorgio_test_cart_item(20.0, [2 => 1.4]),
+            'a' => vorgio_test_cart_item(10.0, [1 => 1.9, 2 => 0.7]),
         ]);
 
         expect((new Gateway())->is_available())->toBeTrue();

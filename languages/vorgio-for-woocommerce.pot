@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-24T13:40:32+00:00\n"
+"POT-Creation-Date: 2026-12-25T13:28:11+00:00\n"
 "Project-Id-Version: Vorgio for WooCommerce 1.0.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/vorgio-for-woocommerce\n"
 "X-Domain: vorgio-for-woocommerce\n"
@@ -74,7 +74,7 @@ msgid "The order is in %1$s, but Vorgio issues invoices in %2$s only. No invoice
 msgstr ""
 
 #: src/Checkout/CheckoutHandler.php:118
-msgid "The order has items on different tax rates, but a Vorgio invoice carries one tax rate for the whole order. No invoice was issued."
+msgid "Vorgio cannot invoice the taxes of this order: a line is taxed at several rates at once or only in part, a tax rate is unknown or has more than two decimals, or the amounts at one tax rate add up to less than zero. No invoice was issued."
 msgstr ""
 
 #: src/Checkout/CheckoutHandler.php:198
@@ -104,64 +104,65 @@ msgid "Vorgio invoice %s was sent with an earlier checkout attempt."
 msgstr ""
 
 #. translators: 1: invoice total, 2: order total, 3: currency code
-#: src/Checkout/CheckoutHandler.php:323
+#: src/Checkout/CheckoutHandler.php:319
 #, php-format
 msgid "The Vorgio invoice total would be %1$s %3$s, but the order total is %2$s %3$s. No invoice was issued."
 msgstr ""
 
 #. translators: 1: invoice total, 2: order total, 3: currency code, 4: the label of the gateway setting "Fallback tax rate (%)"
-#: src/Checkout/CheckoutHandler.php:368
+#: src/Checkout/CheckoutHandler.php:364
 #, php-format
 msgid "The Vorgio invoice total is %1$s %3$s, but the order total is %2$s %3$s. The invoice was issued and sent as it is; the order stays on hold until you settle the difference. Kleinunternehmer team: switch WooCommerce taxes off and set \"%4$s\" to 0."
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:372
+#: src/Checkout/CheckoutHandler.php:368
 #: src/Gateway.php:158
 msgid "Fallback tax rate (%)"
 msgstr ""
 
 #. translators: %d: seconds until the Vorgio API accepts requests again
-#: src/Checkout/CheckoutHandler.php:515
+#: src/Checkout/CheckoutHandler.php:514
 #, php-format
 msgid "Vorgio rate limit exceeded. Retry after %d seconds."
 msgstr ""
 
 #. translators: %s: why the checkout failed, e.g. the API's error message
-#: src/Checkout/CheckoutHandler.php:529
+#: src/Checkout/CheckoutHandler.php:528
 #, php-format
 msgid "Vorgio checkout failed: %s"
 msgstr ""
 
-#: src/Checkout/CheckoutHandler.php:551
+#: src/Checkout/CheckoutHandler.php:550
 msgid "Validation failed: "
 msgstr ""
 
 #. translators: 1: quantity, 2: product name
-#: src/Checkout/LineItemMapper.php:81
+#: src/Checkout/LineItemMapper.php:93
 #, php-format
 msgid "%1$d× %2$s"
 msgstr ""
 
-#: src/Checkout/LineItemMapper.php:83
+#: src/Checkout/LineItemMapper.php:95
 msgid "Item"
 msgstr ""
 
 #. translators: %s: shipping method name
-#: src/Checkout/LineItemMapper.php:104
+#: src/Checkout/LineItemMapper.php:117
 #, php-format
 msgid "Shipping (%s)"
 msgstr ""
 
-#: src/Checkout/LineItemMapper.php:119
+#: src/Checkout/LineItemMapper.php:133
 msgid "Fee"
 msgstr ""
 
-#: src/Checkout/LineItemMapper.php:130
+#: src/Checkout/LineItemMapper.php:146
+#: src/Checkout/LineItemMapper.php:156
 msgid "Discount"
 msgstr ""
 
 #. translators: %s: order number
-#: src/Checkout/LineItemMapper.php:141
+#: src/Checkout/LineItemMapper.php:167
 #: src/Checkout/PayloadBuilder.php:68
 #, php-format
 msgid "Order %s"
@@ -212,11 +213,11 @@ msgid "Vorgio invoice %s belongs to a checkout attempt of this order whose answe
 msgstr ""
 
 #: src/Checkout/PayloadBuilder.php:48
-#: src/Checkout/PayloadBuilder.php:179
+#: src/Checkout/PayloadBuilder.php:182
 msgid "Customer"
 msgstr ""
 
-#: src/Checkout/PayloadBuilder.php:75
+#: src/Checkout/PayloadBuilder.php:77
 #: src/Gateway.php:169
 msgid "Your invoice for order {order_number}"
 msgstr ""
