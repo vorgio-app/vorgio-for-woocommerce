@@ -11,10 +11,15 @@ The `== Changelog ==` section of `readme.txt` carries the same entries for wordp
 ### Added
 
 - Orders with several tax rates, for example products at 7 % and 19 % or taxed products with untaxed shipping, are offered Pay by invoice and invoiced at the order total. Each position carries its own rate, and a coupon becomes one discount position per rate. Orders on one rate are sent as before.
+- The German translation also loads on sites set to German (Austria) or German (Switzerland), in both Swiss variants. Until now these sites showed the plugin in English.
 
 ### Changed
 
 - Pay by invoice is still not offered for a cart whose taxes an invoice cannot show, and such an order is refused with an order note that names the reasons: a line taxed at several rates at once or only in part, a rate that is unknown or has more than two decimals, or deductions that exceed the items at their rate.
+
+### Fixed
+
+- The order note about a payment reminder shows the pay-by date in the site's date format and language instead of `2027-01-15`.
 
 ## [1.0.3] - 2026-12-24
 

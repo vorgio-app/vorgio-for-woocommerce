@@ -34,7 +34,7 @@ The webhooks change the order as follows:
 
 The plugin never sends your Vorgio API token to the browser. All API calls run server-side, and the token is stored only in the gateway settings in your WordPress database.
 
-The plugin's interface is available in English and in German (formal "Sie", for both `de_DE` and `de_DE_formal`).
+The plugin's interface is available in English and in German (formal "Sie", also for sites set to German (Austria) or German (Switzerland)).
 
 == Installation ==
 
@@ -56,7 +56,7 @@ In your Vorgio team settings, create an API token using the **Shop checkout (one
 
 = Does the plugin store sensitive customer data? =
 
-Customer name, address, and email are forwarded to Vorgio so the invoice can be issued (see "External services" below). Nothing is stored locally beyond the Vorgio invoice ID, number and link, which are saved as WooCommerce order meta.
+Customer name, address, and email are forwarded to Vorgio so the invoice can be issued (see "External services" below). The plugin saves the Vorgio invoice ID, number and link and a few technical IDs as WooCommerce order meta. After a failed attempt, the order also keeps a copy of the data sent to Vorgio, including name, address and email, so that a retry cannot create a second invoice; it is deleted once the invoice is on the order.
 
 = What happens if Vorgio is unreachable at checkout? =
 
@@ -65,6 +65,18 @@ The order is held with status `failed` and a structured note describing the erro
 = Does it work with the block-based checkout? =
 
 Yes. "Pay by invoice (Vorgio)" appears in the Checkout block as well as in the classic checkout, with the title and description from the gateway settings. The order goes through the same code in both, so the invoice and the rules for currencies and tax rates are identical.
+
+= Which Vorgio plan do I need? =
+
+The Free plan includes 5 invoices per month and 10 clients, and every guest order counts as a new client, so it is only suitable for trying things out. The paid plans have no limit on either. When a limit is reached, the order fails with an order note and no invoice is issued; the plugin does not warn you beforehand, so check your plan before you enable the payment method.
+
+= What happens when I cancel or refund an order? =
+
+Nothing in Vorgio: cancellations and refunds in WooCommerce do not reach the invoice, and the plugin does not send money back. Cancel the invoice in Vorgio first ("View in Vorgio" on the order); Vorgio issues a cancellation invoice, and an order still `on-hold` or `pending` moves to `cancelled` by itself. If the customer has paid, transfer the money back yourself and record the refund in WooCommerce. Vorgio cannot issue a partial credit: for a partial refund, cancel the invoice and create a new one in Vorgio for the items the customer keeps.
+
+= How are the API token and the webhook secret stored? =
+
+Unencrypted in the gateway settings in your WordPress database. They are never sent to the browser and never logged, and deleting the plugin removes them. Keep database backups confidential; if one has leaked, revoke the token and rotate the webhook secret in Vorgio.
 
 = Which tax rates does the plugin support? =
 

@@ -13,7 +13,7 @@ use Vorgio\WooCommerce\Support\SdkFactory;
  * gateway there: the Store API places the order through
  * {@see Gateway::process_payment()}, the same as the classic checkout, and
  * lists the method only while {@see Gateway::is_available()} holds for the
- * cart, so the EUR and one-rate rules need no counterpart here.
+ * cart, so the EUR and tax rules need no counterpart here.
  */
 final class PaymentMethodType extends AbstractPaymentMethodType
 {

@@ -9,7 +9,7 @@ When a customer picks **Pay by invoice (Vorgio)** at checkout, the plugin:
 3. Emails the invoice to the customer in the configured language.
 4. Moves the WC order to **on-hold** until Vorgio confirms send (and optionally payment) via webhooks.
 
-The method is offered in both checkouts: the classic `[woocommerce_checkout]` shortcode and the Cart and Checkout blocks. Both place the order through the same gateway code, so the invoice, the one-invoice-per-order guarantee and the EUR and one-rate rules below are identical. In the block checkout the method shows the gateway's **Title** and **Description** settings.
+The method is offered in both checkouts: the classic `[woocommerce_checkout]` shortcode and the Cart and Checkout blocks. Both place the order through the same gateway code, so the invoice, the one-invoice-per-order guarantee and the EUR and tax rules below are identical. In the block checkout the method shows the gateway's **Title** and **Description** settings.
 
 Subscribe the Vorgio webhook endpoint (`https://your-shop.example/wp-json/vorgio/v1/webhook`) to all four events the plugin handles:
 
@@ -17,6 +17,13 @@ Subscribe the Vorgio webhook endpoint (`https://your-shop.example/wp-json/vorgio
 - `invoice.paid` — marks the order paid and moves it to the configured status, unless it is already `processing` or `completed`.
 - `invoice.cancelled` — moves an order still `on-hold` or `pending` to `cancelled`; any other status only gets a private order note (no refund).
 - `invoice.reminder_sent` — adds a private order note about the payment reminder, with its pay-by date when sent. Nothing else changes.
+
+## Limits to know
+
+- **Cancellations and refunds in WooCommerce do not reach Vorgio.** The gateway supports no refunds and hooks into no status change. Cancel the invoice in Vorgio; see "Cancel and refund" in the [handbook](https://vorgio.app/docs/integrations/payment-provider/10-woocommerce).
+- **Plan limits show only at checkout.** Vorgio answers 402 when the team's plan is out of invoices or clients (Free: 5 invoices per month, 10 clients), and the order fails. Every guest order creates its own Vorgio client (`wc_order_<id>`).
+- **Token and webhook secret** are stored unencrypted in the option `woocommerce_vorgio_settings`; `uninstall.php` deletes it.
+- **Invoice language:** taken from the order meta `wp_user_locale` or `_locale`, which WooCommerce itself does not set; otherwise the setting "Default invoice language" applies. Email subject and body exist only once, for both languages.
 
 ## Tax rates
 
@@ -43,16 +50,16 @@ The plugin bundles the [`vorgio-app/vorgio-php`](https://github.com/vorgio-app/v
 
 For local development the unscoped vendor is used. Scoping only happens at build time.
 
-`composer build` fails instead of producing an incomplete ZIP when `LICENSE`, `readme.txt`, `uninstall.php` or a compiled translation (`languages/*-de_DE.mo`, `languages/*-de_DE_formal.mo`) is missing from the source tree or the finished ZIP.
+`composer build` fails instead of producing an incomplete ZIP when `LICENSE`, `readme.txt`, `uninstall.php` or a compiled translation (`languages/*.mo` for `de_DE`, `de_DE_formal`, `de_AT`, `de_CH` and `de_CH_informal`) is missing from the source tree or the finished ZIP.
 
 ### Translations
 
 ```bash
-bin/i18n.sh             # extract strings into the .pot, merge them into the de_DE .po, compile the .mo files
+bin/i18n.sh             # extract strings into the .pot, merge them into the de_DE .po, write the copies, compile the .mo files
 bin/i18n.sh --check     # change nothing; fail when anything in languages/ is stale or incomplete
 ```
 
-German is written once, in formal "Sie", in `languages/vorgio-for-woocommerce-de_DE.po`. WordPress has no locale fallback, so the script writes the `de_DE_formal` pair as a generated copy: edit the `de_DE` file and run the script, never the copy. A string with placeholders needs a `/* translators: … */` comment on the line above the call (Plugin Check reports a missing one as an error). The script runs wp-cli's `i18n` commands with a pinned wp-cli version: a matching `wp` on `PATH`, otherwise a checksum-verified phar fetched into the gitignored `.cache/`.
+German is written once, in formal "Sie", in `languages/vorgio-for-woocommerce-de_DE.po`. WordPress has no locale fallback, so the script writes a generated copy for every other German locale: `de_DE_formal`, `de_AT`, `de_CH` and `de_CH_informal` (the Swiss ones with "ss" instead of "ß"). Edit the `de_DE` file and run the script, never a copy. A string with placeholders needs a `/* translators: … */` comment on the line above the call (Plugin Check reports a missing one as an error). The script runs wp-cli's `i18n` commands with a pinned wp-cli version: a matching `wp` on `PATH`, otherwise a checksum-verified phar fetched into the gitignored `.cache/`.
 
 ### Plugin Check
 
@@ -158,7 +165,7 @@ The plugin is submitted to the wordpress.org plugin directory once; after approv
    bin/wp-env.sh wp plugin check vorgio-for-woocommerce
    ```
 
-   It must report no errors and only these two warnings: `PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound` in `src/Plugin.php` and `vorgio-for-woocommerce.php`. Both are accepted: these calls register the plugin's own `languages/` folder, so the bundled `de_DE` and `de_DE_formal` translations load. Without them a shop shows English until translate.wordpress.org has German language packs, and a ZIP install never gets German. Name this in the reply if the review asks about it.
+   It must report no errors and only these two warnings: `PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound` in `src/Plugin.php` and `vorgio-for-woocommerce.php`. Both are accepted: these calls register the plugin's own `languages/` folder, so the bundled German translations load. Without them a shop shows English until translate.wordpress.org has German language packs, and a ZIP install never gets German. Name this in the reply if the review asks about it.
 4. Upload the ZIP at https://wordpress.org/plugins/developers/add/ and check the slug in the confirmation mail: it must be `vorgio-for-woocommerce`, the slug the deploy workflow uses.
 5. Answer the review mails from the `vorgio` account's address. Release each fix as a normal `1.0.x` tag and send its release ZIP as the mail asks. `WPORG_DEPLOY` stays unset during the review, so these tags only create GitHub releases.
 

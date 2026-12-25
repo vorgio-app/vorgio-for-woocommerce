@@ -6,8 +6,8 @@
  * Vorgio\WooCommerce\Blocks\PaymentMethodType::get_payment_method_data(),
  * already translated server-side), so the script carries no strings of its
  * own. Both are rendered as text, never as HTML: a merchant-entered
- * `<script>` shows up as text. Whether the cart can be invoiced (EUR, one tax
- * rate) is decided server-side by Gateway::is_available(); the Store API
+ * `<script>` shows up as text. Whether the cart can be invoiced (EUR, taxes
+ * an invoice can show) is decided server-side by Gateway::is_available(); the Store API
  * leaves the method out when it does not hold.
  */
 ( function ( wc, wp ) {
